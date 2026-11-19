@@ -1,0 +1,32 @@
+[project]
+name = "homefix"
+version = "0.1.0"
+description = "Multimodal agentic RAG for home-appliance maintenance & diagnostics"
+requires-python = ">=3.9"
+# Core deps are tiny on purpose: the heavy ML stack is an optional extra so the
+# project installs and its tests run on a laptop without a GPU.
+dependencies = [
+  "qdrant-client>=1.10",   # multivector (ColPali) + sparse + hybrid query API
+  "pymupdf>=1.24",         # PDF -> page images + layout blocks
+]
+
+[project.optional-dependencies]
+ml = [
+  "torch",
+  "colpali-engine>=0.3",          # ColPali / ColQwen page-image embeddings
+  "sentence-transformers>=3.0",   # dense text embeddings (bge-m3)
+  "pillow",
+]
+crawl = ["httpx", "beautifulsoup4"]
+dev = ["pytest"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

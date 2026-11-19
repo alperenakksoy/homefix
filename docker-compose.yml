@@ -1,0 +1,18 @@
+# Local infrastructure: Qdrant (vector DB) + n8n (agent orchestration).
+# Start with:  docker compose up -d
+services:
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports: ["6333:6333", "6334:6334"]   # REST, gRPC
+    volumes: ["qdrant_data:/qdrant/storage"]
+
+  n8n:
+    image: n8nio/n8n:latest
+    ports: ["5678:5678"]
+    environment:
+      - N8N_SECURE_COOKIE=false
+    volumes: ["n8n_data:/home/node/.n8n"]
+
+volumes:
+  qdrant_data:
+  n8n_data:

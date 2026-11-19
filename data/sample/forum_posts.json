@@ -1,0 +1,17 @@
+[
+  {"post_id": "r1", "source": "reddit", "url": "https://example.com/r/appliancerepair/1",
+   "title": "Bosch washer E18 - won't drain, water stays in drum",
+   "body": "Washer stops mid cycle and shows E18. Pump filter had a sock stuck in it.",
+   "brand": "Bosch", "appliance_type": "washer", "resolved": true, "score": 41,
+   "accepted_answer": "Unplug it, open the bottom flap, drain the residual water, clean the pump filter. Check the drain hose for kinks. Fixed for me."},
+  {"post_id": "r2", "source": "reddit", "url": "https://example.com/r/appliancerepair/2",
+   "title": "E18 comes back after cleaning filter",
+   "body": "Cleaned the filter, E18 returned a week later on my Bosch.",
+   "brand": "Bosch", "appliance_type": "washer", "resolved": true, "score": 17,
+   "accepted_answer": "Pump impeller was cracked. Replaced the drain pump (about 30 EUR), 20 minutes job."},
+  {"post_id": "i1", "source": "ifixit", "url": "https://example.com/ifixit/1",
+   "title": "Samsung fridge not cooling, evaporator iced over",
+   "body": "Freezer works but the fridge is warm.",
+   "brand": "Samsung", "appliance_type": "fridge", "resolved": true, "score": 9,
+   "accepted_answer": "Defrost heater failed. Manually defrost, then replace heater."}
+]
