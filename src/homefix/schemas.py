@@ -55,7 +55,7 @@ class ManualMeta:
 @dataclass
 class ForumPost:
     post_id: str
-    source: str                      # reddit | ifixit | forum
+    source: str                      # reddit | ifixit | youtube | forum
     url: str
     title: str
     body: str

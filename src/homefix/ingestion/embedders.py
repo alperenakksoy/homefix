@@ -59,14 +59,18 @@ class HashingEmbedder:
         return out
 
 
-def sparse_encode(text: str, buckets: int = 2 ** 18) -> SparseVec:
-    """Term-frequency sparse vector. Qdrant applies IDF server-side (Modifier.IDF)."""
+def sparse_encode(text: str, buckets: int = 2 ** 18, k1: float = 1.2) -> SparseVec:
+    """BM25-style term weights; Qdrant applies IDF server-side (Modifier.IDF).
+
+    Term frequency is saturated (tf*(k1+1)/(tf+k1)), so a chunk that repeats
+    "dishwasher" 12 times doesn't outrank one that mentions "drain" once.
+    """
     counts: Dict[int, float] = {}
     for tok in _tokens(text):
         idx = int(hashlib.md5(tok.encode()).hexdigest(), 16) % buckets
         counts[idx] = counts.get(idx, 0.0) + 1.0
     idx_sorted = sorted(counts)
-    return idx_sorted, [counts[i] for i in idx_sorted]
+    return idx_sorted, [counts[i] * (k1 + 1) / (counts[i] + k1) for i in idx_sorted]
 
 
 # --------------------------------------------------------------------------- #

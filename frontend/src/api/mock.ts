@@ -1,4 +1,4 @@
-import type { DiagnoseRequest, DiagnoseResponse, Manual } from "./types";
+import type { Category, DiagnoseRequest, DiagnoseResponse, Manual, UploadManualRequest } from "./types";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -31,6 +31,12 @@ export const MOCK_RESPONSE: DiagnoseResponse = {
   forum_evidence: [
     { id: "forum:r1", source: "reddit", url: "https://example.com/r1", excerpt: "E18 on Bosch, pump filter had a sock stuck in it. Cleaned it, fixed.", resolved: true, score: 41, similarity: 0.91 },
     { id: "forum:r2", source: "reddit", url: "https://example.com/r2", excerpt: "Filter clean but E18 came back a week later. Impeller cracked, replaced pump.", resolved: true, score: 17, similarity: 0.84 },
+    { id: "forum:y1", source: "youtube", url: "https://example.com/y1", title: "How to clean a Bosch washer drain pump filter", excerpt: "Shows opening the service flap, draining water and removing the filter.", resolved: true, score: 0, similarity: 0.8 },
+  ],
+  help_links: [
+    { kind: "reddit", label: "Search Reddit", url: "https://www.reddit.com/search/?q=Bosch%20washer%20E18" },
+    { kind: "youtube", label: "Watch repair videos", url: "https://www.youtube.com/results?search_query=Bosch%20washer%20E18%20fix" },
+    { kind: "ifixit", label: "iFixit guides", url: "https://www.ifixit.com/Search?query=Bosch%20washer%20E18" },
   ],
   trace: [
     { title: "Reading photo", detail: "VLM extracts: error code E18, brand Bosch, washer" },
@@ -40,6 +46,26 @@ export const MOCK_RESPONSE: DiagnoseResponse = {
     { title: "Synthesising", detail: "Drafting steps with citations, running safety check" },
   ],
 };
+
+export const MOCK_CATEGORIES: Category[] = [
+  { id: "washer", label: "Washing machine", icon: "🧺", builtin: true, manuals: 1 },
+  { id: "tv", label: "TV", icon: "📺", builtin: true, manuals: 0 },
+  { id: "dishwasher", label: "Dishwasher", icon: "🍽️", builtin: true, manuals: 1 },
+  { id: "dryer", label: "Dryer", icon: "🌀", builtin: true, manuals: 0 },
+  { id: "fridge", label: "Fridge", icon: "🧊", builtin: true, manuals: 1 },
+  { id: "coffee-machine", label: "Coffee machine", icon: "🔧", builtin: false, manuals: 0 },
+];
+
+export async function mockListCategories(): Promise<Category[]> {
+  await sleep(100);
+  return MOCK_CATEGORIES;
+}
+
+export async function mockUploadManual(req: UploadManualRequest): Promise<Manual> {
+  await sleep(800);
+  const cat = req.new_category ? req.new_category.toLowerCase().replace(/[^a-z0-9]+/g, "-") : req.category ?? "other";
+  return { id: `${req.brand}-${req.model}`.toLowerCase(), name: `${req.brand} ${req.model}`, pages: 1, brand: req.brand, appliance_type: cat };
+}
 
 export async function mockListManuals(): Promise<Manual[]> {
   await sleep(150);

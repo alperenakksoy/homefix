@@ -21,6 +21,8 @@ class Settings:
     qdrant_api_key: str = field(default_factory=lambda: _env("QDRANT_API_KEY", ""))
     manuals_collection: str = field(default_factory=lambda: _env("MANUALS_COLLECTION", "manuals"))
     forum_collection: str = field(default_factory=lambda: _env("FORUM_COLLECTION", "forum_posts"))
+    # CLIP vectors of whole manual pages (image retrieval: photo -> page, text -> page)
+    page_images_collection: str = field(default_factory=lambda: _env("PAGE_IMAGES_COLLECTION", "manual_pages"))
     text_embedder: str = field(default_factory=lambda: _env("TEXT_EMBEDDER", "hashing"))
     page_embedder: str = field(default_factory=lambda: _env("PAGE_EMBEDDER", "none"))
     text_dim: int = field(default_factory=lambda: int(_env("TEXT_DIM", "1024")))

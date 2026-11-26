@@ -1,29 +1,40 @@
-import type { Manual } from "../api/types";
+import { useState } from "react";
+import type { Category, Manual } from "../api/types";
+import UploadForm from "./UploadForm";
 
 interface Props {
-  manuals: Manual[];
-  selected: string[];
-  onChange: (ids: string[]) => void;
+  category: Category | null;
+  manuals: Manual[];          // already filtered to the chosen category
+  onUploaded: (m: Manual) => void;
 }
 
-export default function ManualList({ manuals, selected, onChange }: Props) {
-  const toggle = (id: string) =>
-    onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
+/** The manuals HomeFix will search for the chosen category, plus "add a manual". */
+export default function ManualList({ category, manuals, onUploaded }: Props) {
+  const [adding, setAdding] = useState(false);
+  if (!category) return null;
 
   return (
     <section className="card">
-      <h2>1 · Your manuals</h2>
-      <div className="manuals">
-        {manuals.map((m) => (
-          <button key={m.id} type="button" className={"manual" + (selected.includes(m.id) ? " on" : "")}
-                  aria-pressed={selected.includes(m.id)} onClick={() => toggle(m.id)}>
-            <div className="pdf">PDF</div>
-            <div><b>{m.name}</b><small>{m.pages} pages · indexed</small></div>
-          </button>
-        ))}
-      </div>
-      {/* TODO (team task): real upload -> POST /manuals, then refresh the list */}
-      <div className="drop">+ Upload a PDF manual (coming soon)</div>
+      <h2>{category.icon} {category.label} manuals</h2>
+      {manuals.length === 0 ? (
+        <div className="meta">No manuals for this category yet. Add one so HomeFix can give official instructions;
+          until then answers come from community fixes only.</div>
+      ) : (
+        <div className="manuals">
+          {manuals.map((m) => (
+            <div key={m.id} className="manual">
+              <div className="pdf">PDF</div>
+              <div><b>{m.name}</b><small>{m.pages} pages · ready</small></div>
+            </div>
+          ))}
+        </div>
+      )}
+      {adding ? (
+        <UploadForm category={category.id} onCancel={() => setAdding(false)}
+                    onDone={(m) => { setAdding(false); onUploaded(m); }} />
+      ) : (
+        <button type="button" className="drop" onClick={() => setAdding(true)}>+ Add a manual for {category.label.toLowerCase()}</button>
+      )}
     </section>
   );
 }

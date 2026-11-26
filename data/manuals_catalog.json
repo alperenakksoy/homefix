@@ -1,0 +1,138 @@
+{
+  "_note": "Official/retailer-hosted manuals used for dev + evaluation. PDFs are NOT in git (copyright, size): scripts/ingest_catalog.py downloads them into data/manuals/.",
+  "manuals": [
+    {
+      "manual_id": "bosch-sgx78b55uc",
+      "brand": "Bosch",
+      "model": "SGX78B55UC",
+      "appliance_type": "dishwasher",
+      "url": "https://media3.bosch-home.com/Documents/9001559530_A.pdf"
+    },
+    {
+      "manual_id": "bosch-sge78b55uc",
+      "brand": "Bosch",
+      "model": "SGE78B55UC",
+      "appliance_type": "dishwasher",
+      "url": "https://media3.bosch-home.com/Documents/9001594771_A.pdf"
+    },
+    {
+      "manual_id": "bosch-shx9pcl5n",
+      "brand": "Bosch",
+      "model": "SHX9PCL5N",
+      "appliance_type": "dishwasher",
+      "url": "https://media3.bosch-home.com/Documents/9001635047_B.pdf"
+    },
+    {
+      "manual_id": "bosch-shx78b75uc",
+      "brand": "Bosch",
+      "model": "SHX78B75UC",
+      "appliance_type": "dishwasher",
+      "url": "https://media3.bosch-home.com/Documents/9001744035_A.pdf"
+    },
+    {
+      "manual_id": "bosch-shv78b73uc",
+      "brand": "Bosch",
+      "model": "SHV78B73UC",
+      "appliance_type": "dishwasher",
+      "url": "https://media3.bosch-home.com/Documents/9001964596_A.pdf"
+    },
+    {
+      "manual_id": "electrolux-edsh4944as",
+      "brand": "Electrolux",
+      "model": "EDSH4944AS",
+      "appliance_type": "dishwasher",
+      "url": "https://www.canadianappliance.ca/pdf/electrolux/built-in-dishwasher/EDSH4944AS-english-complete-owners-guide-canada.pdf"
+    },
+    {
+      "manual_id": "midea-mdf24p1bww",
+      "brand": "Midea",
+      "model": "MDF24P1BWW",
+      "appliance_type": "dishwasher",
+      "url": "https://midea.com/content/dam/midea-aem/ca/dishwashers/user-manual/User%20Manual%20-%20MDF24P1BWW.pdf"
+    },
+    {
+      "manual_id": "midea-mdt24p6cst",
+      "brand": "Midea",
+      "model": "MDT24P6CST",
+      "appliance_type": "dishwasher",
+      "url": "https://www.midea.com/content/dam/midea-aem/us/dishwashers/built-in-dishwashers/mdt24p6cst/manual/MDT24P6CST-User-Manual.pdf"
+    },
+    {
+      "manual_id": "midea-mltw37a1bww",
+      "brand": "Midea",
+      "model": "MLTW37A1BWW",
+      "appliance_type": "washer",
+      "url": "https://www.midea.com/content/dam/midea-aem/us/manuals/MLTW37A1BWW-User-Manual.pdf"
+    },
+    {
+      "manual_id": "midea-mlh25n7bww",
+      "brand": "Midea",
+      "model": "MLH25N7BWW",
+      "appliance_type": "washer",
+      "url": "https://midea.com/content/dam/midea-aem/us/manuals/MLH25N7BWW-User-Manual.pdf"
+    },
+    {
+      "manual_id": "midea-mf200d100wb",
+      "brand": "Midea",
+      "model": "MF200D100WB",
+      "appliance_type": "washer",
+      "url": "https://www.midea.com/content/dam/midea-aem/za/laundry/front-loaders/mf200d/MF200D100-User-manual.pdf"
+    },
+    {
+      "manual_id": "midea-mf10ed80b",
+      "brand": "Midea",
+      "model": "MF10ED80B",
+      "appliance_type": "washer",
+      "url": "https://midea.com/content/dam/midea-aem/uk/laundry/washer-dryers/mf10ed80b/MF10ED80B%20User%20Manual.pdf"
+    },
+    {
+      "manual_id": "midea-whd774fwe1",
+      "brand": "Midea",
+      "model": "WHD-774FWE1",
+      "appliance_type": "fridge",
+      "url": "https://midea.com/content/dam/midea-aem/us/manuals/-Updated-WHD-774FWE1-User-Manual.pdf"
+    },
+    {
+      "manual_id": "samsung-rf32cg5b30sr",
+      "brand": "Samsung",
+      "model": "RF32CG5B30SR",
+      "appliance_type": "fridge",
+      "url": "https://www.canadianappliance.ca/pdf/samsung/refrigerator/RF32CG5B30SRAA_user-manual---en.pdf"
+    },
+    {
+      "manual_id": "samsung-rf25c5151sr",
+      "brand": "Samsung",
+      "model": "RF25C5151SR",
+      "appliance_type": "fridge",
+      "url": "https://www.canadianappliance.ca/pdf/samsung/refrigerator/RF25C5151SR_user-manual---en.pdf"
+    },
+    {
+      "manual_id": "hisense-75u7g",
+      "brand": "Hisense",
+      "model": "75U7G",
+      "appliance_type": "tv",
+      "url": "https://assets.hisense-usa.com/assets/ProductDownloads/346/34acc6e8ef/75U7G-User-Manual.pdf"
+    },
+    {
+      "manual_id": "hisense-40h3f9",
+      "brand": "Hisense",
+      "model": "40H3F9",
+      "appliance_type": "tv",
+      "url": "https://assets.hisense-usa.com/assets/ProductDownloads/171/f1b5497cf7/40H3F9-UM.pdf"
+    },
+    {
+      "manual_id": "lg-dryer-troubleshooting",
+      "brand": "LG",
+      "model": "Dryer (troubleshooting section)",
+      "appliance_type": "dryer",
+      "url": "https://images.homedepot-static.com/catalog/pdfImages/45/45883c22-8afc-4740-bd53-8dbcaa444b6d.pdf"
+    },
+    {
+      "manual_id": "dryer-troubleshooting-excerpt",
+      "brand": "Unknown brand",
+      "model": "Dryer (troubleshooting excerpt)",
+      "appliance_type": "dryer",
+      "url": "https://images.homedepot-static.com/catalog/pdfImages/23/23b30cf5-3466-4c75-b628-1e0114e96b17.pdf"
+    }
+  ]
+}

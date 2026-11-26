@@ -1,0 +1,62 @@
+{
+  "name": "03 - List Manuals",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "manuals",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "d3f0c003-0000-4000-8000-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "9e4b1c20-mans-4000-8000-000000000003"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://qdrant:6333/collections/manuals/points/scroll",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"limit\": 10000,\n  \"with_payload\": [\"manual_id\", \"brand\", \"model\", \"appliance_type\", \"page_no\"],\n  \"with_vector\": false\n}",
+        "options": {}
+      },
+      "id": "d3f0c003-0000-4000-8000-000000000002",
+      "name": "Qdrant: all manual chunks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Group chunks by manual_id -> Manual[] (frontend/src/api/types.ts)\nconst byId = new Map();\nfor (const p of $input.first().json.result.points) {\n  const d = p.payload || {};\n  const m = byId.get(d.manual_id) || { id: d.manual_id, name: [d.brand, d.model].filter(Boolean).join(' '),\n    brand: d.brand || '', appliance_type: d.appliance_type || '', pageSet: new Set() };\n  if (d.page_no != null) m.pageSet.add(d.page_no);\n  byId.set(d.manual_id, m);\n}\nreturn [...byId.values()].map(({ pageSet, ...m }) => ({ json: { ...m, pages: pageSet.size ? Math.max(...pageSet) : 0 } }));\n"
+      },
+      "id": "d3f0c003-0000-4000-8000-000000000003",
+      "name": "Group by manual",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "allIncomingItems",
+        "options": {}
+      },
+      "id": "d3f0c003-0000-4000-8000-000000000004",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, 0]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Qdrant: all manual chunks", "type": "main", "index": 0 }]] },
+    "Qdrant: all manual chunks": { "main": [[{ "node": "Group by manual", "type": "main", "index": 0 }]] },
+    "Group by manual": { "main": [[{ "node": "Respond to Webhook", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false,
+  "pinData": {}
+}

@@ -5,7 +5,9 @@ BB = (0, 0, 1, 1)
 
 
 def test_error_codes_extracted():
-    assert find_error_codes("Display shows E18 or F-03, not hello") == ["E18", "F-03"]
+    assert find_error_codes("Display shows E18 or F-03, not hello") == ["E18", "F03"]
+    # Bosch writes E:24; the user may type E24 or E-24: all must match
+    assert find_error_codes("E:24") == find_error_codes("E-24") == find_error_codes("E24") == ["E24"]
 
 
 def test_heading_splits_sections_and_table_stays_whole():

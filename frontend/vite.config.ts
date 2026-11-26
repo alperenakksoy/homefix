@@ -1,9 +1,29 @@
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 
-// In dev, requests to /api/* are forwarded to the FastAPI backend (port 8000),
-// so the browser sees ONE origin and we avoid CORS headaches.
-export default defineConfig({
-  plugins: [react()],
-  server: { proxy: { "/api": { target: "http://localhost:8000", rewrite: (p) => p.replace(/^\/api/, "") } } },
+// In dev, requests to /api/* are forwarded to the backend, so the browser sees
+// ONE origin and we avoid CORS headaches.
+//   API_TARGET=n8n (default)  /api/diagnose -> http://localhost:5678/webhook/diagnose
+//   API_TARGET=fastapi        /api/diagnose -> http://localhost:8000/diagnose
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), "");
+  const fastapi = env.API_TARGET === "fastapi";
+  return {
+    plugins: [react()],
+    server: {
+      proxy: {
+        // Categories + manuals (list/upload) live in the Python API, not n8n.
+        "/api/categories": { target: "http://localhost:8000", rewrite: (p) => p.replace(/^\/api/, "") },
+        "/api/manuals": { target: "http://localhost:8000", rewrite: (p) => p.replace(/^\/api/, "") },
+        "/api/history": { target: "http://localhost:8000", rewrite: (p) => p.replace(/^\/api/, "") },
+        "/api/memory": { target: "http://localhost:8000", rewrite: (p) => p.replace(/^\/api/, "") },
+        "/api": {
+          target: fastapi ? "http://localhost:8000" : "http://localhost:5678",
+          rewrite: (p) => p.replace(/^\/api/, fastapi ? "" : "/webhook"),
+        },
+        // Manual page images are served by the retrieval API (src/homefix/api.py)
+        "/pages": { target: "http://localhost:8000" },
+      },
+    },
+  };
 });

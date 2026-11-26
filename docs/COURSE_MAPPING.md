@@ -3,9 +3,9 @@
 | Course requirement | Our plan | Status |
 |---|---|---|
 | Use case with supervisor | Home maintenance & diagnostics (manual + forum + photo) | **Propose** — prototype in `prototype/index.html` |
-| Multimodal RAG with n8n (LangChain) | n8n workflow: webhook -> VLM extract -> Qdrant tool(s) -> synthesis; see `n8n/` | Phase 2 |
+| Multimodal RAG with n8n (LangChain) | n8n workflow: photo → CLIP page retrieval → VLM reads photo + matched page → agent with text + image search tools → cited answer; see `n8n/` | **Working** (ColPali not enabled: needs GPU; CLIP is the CPU baseline) |
 | Training (e.g. Infinity-MM) | Fine-tune a small open VLM (LoRA) on a subset of Infinity-MM instruction data + synthetic appliance Q&A built from our manuals; compare against the un-tuned model | Phase 3 — *confirm scope with supervisor* |
-| Prototypical test system (ML in production) | Docker-compose stack, API, logging, eval set, latency/cost dashboard | Phase 3–4 |
+| Prototypical test system (ML in production) | Docker-compose stack, API, logging, eval set, latency/cost dashboard | Partly: Qdrant+n8n in Docker, FastAPI, UI with history/memory, 20 manuals. Missing: API in Docker, eval set, latency/cost logging |
 | Peer review between teams | Share eval set + demo; use a shared review checklist | Phase 4 |
 | Written reflection on research | Papers below, each tied to a design decision | continuous |
 

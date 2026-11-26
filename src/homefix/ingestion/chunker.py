@@ -16,12 +16,13 @@ from typing import List
 
 from homefix.schemas import Block, ManualChunk
 
-# Matches things like E24, F-03, H20, 5E, UE, "Err 12". Tune per brand.
-ERROR_CODE_RE = re.compile(r"\b(?:[A-Z]{1,2}-?\d{1,3}|\d[A-Z]|Err\s?\d{1,3})\b")
+# Matches things like E24, E:24 (Bosch), F-03, H20, 5E, UE, "Err 12". Tune per brand.
+ERROR_CODE_RE = re.compile(r"\b(?:[A-Z]{1,2}[-:]?\d{1,3}|\d[A-Z]|Err\s?\d{1,3})\b")
 
 
 def find_error_codes(text: str) -> List[str]:
-    return sorted({m.group(0).replace(" ", "") for m in ERROR_CODE_RE.finditer(text)})
+    """Canonical form: no separators, so "E:24", "E-24" and "E24" all match each other."""
+    return sorted({re.sub(r"[\s:\-]", "", m.group(0)) for m in ERROR_CODE_RE.finditer(text)})
 
 
 def chunk_blocks(

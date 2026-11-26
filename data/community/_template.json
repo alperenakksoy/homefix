@@ -1,0 +1,29 @@
+[
+  {
+    "post_id": "r101",
+    "source": "reddit",
+    "url": "https://www.reddit.com/r/appliancerepair/comments/XXXXXX/...",
+    "title": "Copy the thread title here",
+    "body": "Short summary of the problem in your own words (no usernames).",
+    "accepted_answer": "Short summary of what fixed it.",
+    "brand": "Bosch",
+    "model": "WAN28",
+    "appliance_type": "washer",
+    "error_codes": ["E18"],
+    "resolved": true,
+    "score": 41
+  },
+  {
+    "post_id": "y101",
+    "source": "youtube",
+    "url": "https://www.youtube.com/watch?v=XXXXXXXXXXX",
+    "title": "Copy the video title here",
+    "body": "What problem the video is about.",
+    "accepted_answer": "What the video shows you how to do (the fix).",
+    "brand": "Bosch",
+    "appliance_type": "washer",
+    "error_codes": ["E18"],
+    "resolved": true,
+    "score": 0
+  }
+]

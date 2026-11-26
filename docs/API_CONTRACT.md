@@ -13,4 +13,6 @@ Source of truth: `frontend/src/api/types.ts`. If you change one, change the othe
 
 Citations are ids like `manual:p31` / `forum:r1` that must match an `id` in the evidence lists.
 
-In dev, Vite proxies `/api/*` → `http://localhost:8000/*` (FastAPI). Set `VITE_API_MODE=real` in `frontend/.env` to use it.
+In dev, Vite proxies `/api/*` to the backend. Set `VITE_API_MODE=real` in `frontend/.env` to use it.
+- `API_TARGET=n8n` (default): `/api/*` → `http://localhost:5678/webhook/*` (workflows in `n8n/workflows/`; `POST /manuals` upload not implemented yet)
+- `API_TARGET=fastapi`: `/api/*` → `http://localhost:8000/*`

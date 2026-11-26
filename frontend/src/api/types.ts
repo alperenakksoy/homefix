@@ -14,8 +14,29 @@ export interface Manual {
   appliance_type: string;
 }
 
+/** What needs fixing. id = the appliance_type stored on manuals ("washer", "tv", or a custom slug). */
+export interface Category {
+  id: string;
+  label: string;
+  icon: string;
+  builtin: boolean;     // false = created by a user under "Others"
+  manuals: number;      // how many manuals are indexed for it
+}
+
+/** POST /manuals (multipart). Set `new_category` to create a category with this upload. */
+export interface UploadManualRequest {
+  file: File;
+  brand: string;
+  model: string;
+  category?: string;
+  new_category?: string;
+}
+
 export interface DiagnoseRequest {
   text: string;
+  category?: string | null;  // chosen category id; sent as appliance_type
+  memory?: string;           // short note about the user's remembered appliance
+  follow_up?: string;        // summary of an earlier case this question follows up on
   image?: File | null;       // phone photo of the error / appliance
   manual_ids: string[];      // which manuals the user selected
 }
@@ -42,18 +63,27 @@ export interface ManualEvidence {
   // for tables: rows[0] is the header. highlight_row = index of the matching row.
   table?: { rows: string[][]; highlight_row?: number };
   text?: string;
-  page_image_url?: string;   // later: ColPali page image
+  page_image_url?: string;   // rendered page (served by the API at /pages/...)
+  matched_by?: "text" | "image" | "text+image";  // image = found by CLIP image search
 }
 
-/** Community evidence: a similar forum case. */
+/** Community evidence: a similar forum case or repair video. */
 export interface ForumEvidence {
-  id: string;                // "forum:r1"
-  source: "reddit" | "ifixit" | "forum";
+  id: string;                // "forum:r1" | "forum:y1"
+  source: "reddit" | "ifixit" | "youtube" | "forum";
   url: string;
+  title?: string;
   excerpt: string;
   resolved: boolean;
   score: number;             // upvotes
   similarity: number;        // 0..1
+}
+
+/** A ready-made search link ("Search Reddit for Bosch washer E18"). Always valid, no API needed. */
+export interface HelpLink {
+  kind: "reddit" | "youtube" | "ifixit";
+  label: string;
+  url: string;
 }
 
 export interface DiagnoseResponse {
@@ -65,4 +95,32 @@ export interface DiagnoseResponse {
   manual_evidence: ManualEvidence[];
   forum_evidence: ForumEvidence[];
   trace: TraceStep[];
+  help_links?: HelpLink[];
+}
+
+/** One saved diagnosis (History). */
+export interface HistoryItem {
+  id: string;
+  created_at: number;        // unix seconds
+  category?: string | null;
+  question: string;
+  had_photo: boolean;
+  diagnosis: string;
+  confidence: number;
+  follow_up_of?: string | null;
+}
+
+export interface HistoryEntry extends HistoryItem {
+  response: DiagnoseResponse;
+}
+
+/** Memory: an appliance the user owns (added by hand or learned from a diagnosis). */
+export interface Appliance {
+  id: string;
+  category: string;
+  brand: string;
+  model: string;
+  nickname: string;
+  notes: string;
+  learned: boolean;
 }

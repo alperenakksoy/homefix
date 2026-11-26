@@ -18,6 +18,8 @@ ml = [
   "pillow",
 ]
 crawl = ["httpx", "beautifulsoup4"]
+api = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart"]
+vision = ["fastembed>=0.4", "pillow"]   # CLIP image retrieval on CPU (ONNX, no torch)  # retrieval API for the n8n agent
 dev = ["pytest"]
 
 [build-system]

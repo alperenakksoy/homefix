@@ -1,11 +1,23 @@
 import { useEffect, useState } from "react";
-import { diagnose, listManuals } from "./api/client";
-import type { DiagnoseResponse, Manual } from "./api/types";
+import { diagnose, listAppliances, listCategories, listManuals, memoryNote, saveHistory } from "./api/client";
+import type { Appliance, Category, DiagnoseResponse, HistoryEntry, Manual } from "./api/types";
+import CategoryPicker from "./components/CategoryPicker";
 import ManualList from "./components/ManualList";
 import ProblemForm from "./components/ProblemForm";
 import PipelineSteps from "./components/PipelineSteps";
 import DiagnosisCard from "./components/DiagnosisCard";
 import EvidencePanel from "./components/EvidencePanel";
+import HelpLinks from "./components/HelpLinks";
+import HistoryView from "./components/HistoryView";
+import MemoryView from "./components/MemoryView";
+
+type View = "diagnose" | "history" | "memory";
+
+/** Compact summary of an earlier case, sent with a follow-up question (kept short: tokens cost). */
+function caseSummary(h: HistoryEntry): string {
+  const steps = h.response.steps.map((s) => s.text).join(" / ");
+  return `Earlier question: "${h.question}". Diagnosis then: ${h.diagnosis}. Steps already suggested: ${steps}`.slice(0, 700);
+}
 
 /**
  * LEARN (React): App owns the *state*; child components receive data via props
@@ -13,9 +25,14 @@ import EvidencePanel from "./components/EvidencePanel";
  * and make the screen re-render (useState).
  */
 export default function App() {
+  const [view, setView] = useState<View>("diagnose");
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [category, setCategory] = useState<string | null>(null);
   const [manuals, setManuals] = useState<Manual[]>([]);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [text, setText] = useState("My washer stopped mid-cycle, there is still water in the drum and the display shows an error.");
+  const [appliances, setAppliances] = useState<Appliance[]>([]);
+  const [useMemory, setUseMemory] = useState(true);
+  const [followUp, setFollowUp] = useState<HistoryEntry | null>(null);   // case being followed up
+  const [text, setText] = useState("");
   const [image, setImage] = useState<File | null>(null);
 
   const [running, setRunning] = useState(false);
@@ -23,19 +40,38 @@ export default function App() {
   const [result, setResult] = useState<DiagnoseResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Load categories + manuals. Called on first load and after an upload.
+  async function refresh(selectCategory?: string) {
+    try {
+      const [c, m] = await Promise.all([listCategories(), listManuals()]);
+      setCategories(c);
+      setManuals(m);
+      if (selectCategory) setCategory(selectCategory);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  const refreshMemory = () => listAppliances().then(setAppliances).catch(() => { /* memory is optional */ });
   // useEffect with [] = run once when the page first loads
-  useEffect(() => {
-    listManuals()
-      .then((m) => { setManuals(m); setSelected(m.slice(0, 1).map((x) => x.id)); })
-      .catch((e) => setError(String(e)));
-  }, []);
+  useEffect(() => { refresh(); refreshMemory(); }, []);
+
+  const current = categories.find((c) => c.id === category) ?? null;
+  const categoryManuals = manuals.filter((m) => m.appliance_type === category);
+  const note = useMemory ? memoryNote(appliances, category) : "";
 
   async function run() {
     setRunning(true); setResult(null); setError(null); setDoneSteps(-1);
     try {
-      const res = await diagnose({ text, image, manual_ids: selected }, setDoneSteps);
+      const res = await diagnose({ text, image, category, manual_ids: categoryManuals.map((m) => m.id),
+                                   memory: note || undefined, follow_up: followUp ? caseSummary(followUp) : undefined }, setDoneSteps);
       setDoneSteps(res.trace.length);
       setResult(res);
+      // Save to history (and let the backend learn the appliance). Failures here must not hide the answer.
+      if (res.diagnosis && res.confidence > 0) {
+        saveHistory({ question: text, response: res, category, had_photo: !!image, follow_up_of: followUp?.id ?? null })
+          .then(refreshMemory).catch(() => {});
+      }
+      setFollowUp(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -43,29 +79,69 @@ export default function App() {
     }
   }
 
+  function openFromHistory(h: HistoryEntry) {
+    setCategory(h.category ?? null); setText(h.question); setResult(h.response); setFollowUp(null); setView("diagnose");
+  }
+  function followUpFromHistory(h: HistoryEntry) {
+    setCategory(h.category ?? null); setResult(h.response); setFollowUp(h); setText(""); setImage(null); setView("diagnose");
+  }
+
   return (
     <>
       <header>
         <div className="logo">Home<span>Fix</span></div>
+        <span className="tagline">Fix home appliances with your manual + real repair stories</span>
+        <nav aria-label="Sections">
+          <button className={view === "diagnose" ? "on" : ""} onClick={() => setView("diagnose")}>🔍 Diagnose</button>
+          <button className={view === "history" ? "on" : ""} onClick={() => setView("history")}>🕘 History</button>
+          <button className={view === "memory" ? "on" : ""} onClick={() => setView("memory")}>🧠 My appliances</button>
+        </nav>
         <span className="badge">{import.meta.env.VITE_API_MODE === "real" ? "LIVE API" : "MOCK DATA"}</span>
       </header>
-      <main className="grid">
-        <div>
-          <ManualList manuals={manuals} selected={selected} onChange={setSelected} />
-          <ProblemForm text={text} onText={setText} image={image} onImage={setImage}
-                       onSubmit={run} disabled={running || selected.length === 0} running={running} />
-        </div>
-        <div>
-          {error && <div className="card error" role="alert">Something went wrong: {error}</div>}
-          <PipelineSteps active={running || result !== null} doneUpTo={doneSteps} trace={result?.trace} />
-          {result && (
-            <>
-              <DiagnosisCard result={result} />
-              <EvidencePanel result={result} />
-            </>
-          )}
-        </div>
-      </main>
+
+      {view === "history" && (
+        <main className="single"><HistoryView categories={categories} onOpen={openFromHistory} onFollowUp={followUpFromHistory} /></main>
+      )}
+      {view === "memory" && (
+        <main className="single"><MemoryView categories={categories} onChange={refreshMemory} /></main>
+      )}
+      {view === "diagnose" && (
+        <main className="grid">
+          <div>
+            <CategoryPicker categories={categories} selected={category} onSelect={setCategory}
+                            onCreated={(m) => refresh(m.appliance_type)} />
+            <ManualList category={current} manuals={categoryManuals} onUploaded={(m) => refresh(m.appliance_type)} />
+            {followUp && (
+              <div className="card followup">
+                <div><b>↪ Following up on:</b> {followUp.question}</div>
+                <div className="meta">The assistant knows what was already suggested and will look for the next likely cause.</div>
+                <button className="link" onClick={() => setFollowUp(null)}>Cancel follow-up</button>
+              </div>
+            )}
+            {memoryNote(appliances, category) && (
+              <label className="memory-chip">
+                <input type="checkbox" checked={useMemory} onChange={(e) => setUseMemory(e.target.checked)} />
+                🧠 Using memory: <b>{memoryNote(appliances, category).replace(/^The user's [^:]+: /, "")}</b>
+              </label>
+            )}
+            <ProblemForm text={text} onText={setText} image={image} onImage={setImage}
+                         onSubmit={run} disabled={running} running={running}
+                         placeholder={followUp ? "What happened after trying those steps? e.g. still not draining" : undefined} />
+          </div>
+          <div>
+            {error && <div className="card error" role="alert">Something went wrong: {error}</div>}
+            {(running || !result) && <PipelineSteps running={running} doneUpTo={doneSteps} />}
+            {result && !running && (
+              <>
+                <DiagnosisCard result={result} />
+                <HelpLinks links={result.help_links} />
+                <EvidencePanel result={result} />
+                <PipelineSteps running={false} doneUpTo={doneSteps} trace={result.trace} />
+              </>
+            )}
+          </div>
+        </main>
+      )}
     </>
   );
 }

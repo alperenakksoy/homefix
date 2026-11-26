@@ -1,8 +1,9 @@
-import type { DiagnoseResponse, ManualEvidence } from "../api/types";
+import type { DiagnoseResponse, ForumEvidence, ManualEvidence } from "../api/types";
 
 function ManualCard({ e }: { e: ManualEvidence }) {
   return (
-    <div className="page">
+    <div className="page" id={e.id}>
+      {e.matched_by && e.matched_by !== "text" && <span className="pill img">🖼 matched by image</span>}{" "}
       <b>{e.section}</b> <span className="muted">(p.{e.page} · {e.manual_name})</span>
       {e.table ? (
         <table>
@@ -19,29 +20,55 @@ function ManualCard({ e }: { e: ManualEvidence }) {
           </tbody>
         </table>
       ) : (
-        <p>{e.text}</p>
+        e.text && <p>{e.text}</p>
+      )}
+      {e.page_image_url && (
+        <a className={"page-thumb" + (e.matched_by === "image" ? " big" : "")} href={e.page_image_url} target="_blank" rel="noopener noreferrer" title="Open the full manual page">
+          <img src={e.page_image_url} alt={`Manual page ${e.page}`} loading="lazy" />
+          <span>Open page {e.page} ↗</span>
+        </a>
       )}
     </div>
   );
 }
 
+const SOURCE: Record<ForumEvidence["source"], { name: string; action: string }> = {
+  reddit: { name: "Reddit", action: "Open on Reddit" },
+  youtube: { name: "YouTube", action: "Watch on YouTube" },
+  ifixit: { name: "iFixit", action: "Open on iFixit" },
+  forum: { name: "Forum", action: "Open post" },
+};
+
+function CaseCard({ f }: { f: ForumEvidence }) {
+  const s = SOURCE[f.source] ?? SOURCE.forum;
+  return (
+    <div className={"case " + f.source} id={f.id}>
+      <div className="case-head">
+        <span className="pill forum">{s.name}</span>
+        {f.source !== "youtube" && <span className="meta">{f.resolved ? "✓ solved" : "unsolved"}{f.score ? ` · ▲${f.score}` : ""}</span>}
+      </div>
+      {f.title && <b className="case-title">{f.title}</b>}
+      <q>{f.excerpt}</q>
+      {f.url && <a className="link" href={f.url} target="_blank" rel="noopener noreferrer">{s.action} ↗</a>}
+    </div>
+  );
+}
+
 export default function EvidencePanel({ result }: { result: DiagnoseResponse }) {
+  if (result.manual_evidence.length === 0 && result.forum_evidence.length === 0) return null;
   return (
     <section className="card two">
       <div>
-        <h2>Evidence · official manual</h2>
-        {result.manual_evidence.map((e) => <ManualCard key={e.id} e={e} />)}
+        <h2>Sources · official manual</h2>
+        {result.manual_evidence.length === 0
+          ? <div className="meta">Nothing found in your manuals for this problem.</div>
+          : result.manual_evidence.map((e) => <ManualCard key={e.id} e={e} />)}
       </div>
       <div>
-        <h2>Evidence · community cases</h2>
-        {result.forum_evidence.map((f) => (
-          <div className="case" key={f.id}>
-            <span className="pill forum">{f.source} · {f.resolved ? "resolved" : "open"} · ▲{f.score}</span>
-            <q>{f.excerpt}</q>
-            <div className="meta">Similarity {f.similarity.toFixed(2)}</div>
-            <div className="meter"><i style={{ width: `${f.similarity * 100}%` }} /></div>
-          </div>
-        ))}
+        <h2>Sources · community fixes &amp; videos</h2>
+        {result.forum_evidence.length === 0
+          ? <div className="meta">No similar community cases yet.</div>
+          : result.forum_evidence.map((f) => <CaseCard key={f.id} f={f} />)}
       </div>
     </section>
   );
