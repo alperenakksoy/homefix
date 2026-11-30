@@ -13,12 +13,12 @@ stories** (Reddit, iFixit, YouTube).
 | Feature | How |
 |---|---|
 | **Categories** | Washing machine, TV, Dishwasher, Dryer, Fridge, plus **Others**: create your own category by uploading a PDF manual |
-| **Photo understanding** | Qwen vision (Groq) reads the error code, brand and appliance type from the photo |
+| **Photo understanding** | Gemma 4 (local, LM Studio) reads the error code, brand and appliance type from the photo |
 | **Image retrieval** | CLIP embeds every manual page; the photo finds pages that *look* like it (e.g. the display diagram) |
 | **Multimodal answer** | The vision model reads the user's photo **and** the best-matching manual page in one call |
 | **Text retrieval** | BM25 over manual chunks + community posts, exact error-code matches first (`E:24` = `E-24` = `E24`) |
-| **Agent** | gpt-oss-120b (Groq) in n8n with 3 tools: `search_manuals`, `search_forum`, `search_manual_pages` |
-| **Grounding** | Invented citations are dropped; no manual citation → confidence capped at 0.4 |
+| **Agent** | Gemma 4 E2B (local, LM Studio) in n8n. The workflow searches manuals + community first and puts the results in the prompt; the agent can call 3 tools for more: `search_manuals`, `search_forum`, `search_manual_pages` |
+| **Grounding** | Invented citations are dropped; confidence capped at 0.4 without a manual citation, 0.5 if only image-matched pages, 0.6 if the manual is another brand |
 | **Safety** | Any mention of gas / carbon monoxide → fixed evacuation advice, no AI involved |
 | **History** | Every answer is saved: search, reopen, **follow up** ("still not draining") or delete |
 | **Memory** | "My appliances" (brand/model) learned from answers or added by hand; passed to the agent as context |
@@ -31,9 +31,9 @@ stories** (Reddit, iFixit, YouTube).
    ▼                                       ▼
  n8n (:5678) workflow 02-diagnose-agent    Python API (FastAPI, :8000)
    photo? ─► /search_images (CLIP) ──────► ├─ /search          BM25 + error-code boost
-          └► Qwen vision: photo + top page ├─ /search_images   CLIP: photo/text → manual pages
+          └► Gemma vision: photo + top page├─ /search_images   CLIP: photo/text → manual pages
    gas?   ─► fixed safety answer           ├─ /manuals         list + PDF upload (indexed on upload)
-   AI Agent (gpt-oss) ── tools ──────────► ├─ /categories, /history, /memory
+   search first ─► AI Agent (Gemma) ─────► ├─ /categories, /history, /memory
    └► Build response (citations, evidence) └─ /pages/*         rendered manual pages
                                                  │
                          Qdrant (:6333): manuals (text chunks) · manual_pages (CLIP) · forum_posts
@@ -41,7 +41,8 @@ stories** (Reddit, iFixit, YouTube).
 ```
 
 ## Quick start (everything, locally)
-Requires Docker Desktop, Python ≥ 3.9, Node ≥ 18, and a free Groq API key (console.groq.com).
+Requires Docker Desktop, Python ≥ 3.9, Node ≥ 18, and **LM Studio** with `google/gemma-4-e2b` downloaded (any vision + tool-use model works).
+Everything runs on your machine: no API keys, no rate limits.
 
 ```bash
 # 1. Python + tests
@@ -57,16 +58,20 @@ python scripts/ingest_catalog.py              # download + index the manuals in 
 python scripts/seed_sample.py                 # community posts/videos (data/community/*.json)
 python scripts/index_page_images.py           # CLIP vectors of every manual page
 
-# 4. API (keep running)
+# 4. Local model (keep running): load the model in LM Studio, then
+lms server start --port 1234                  # OpenAI-compatible API on localhost:1234
+
+# 5. API (keep running)
 uvicorn homefix.api:app --host 0.0.0.0 --port 8000 --reload --reload-dir src
 
-# 5. Page (keep running)
+# 6. Page (keep running)
 cd frontend && cp .env.example .env           # set VITE_API_MODE=real
 npm install && npm run dev                    # http://localhost:5173
 ```
-**n8n (once):** open http://localhost:5678 → add a *Groq* credential with your key → import
-`n8n/workflows/02-diagnose-agent.json` → select your Groq credential in *Groq Chat Model* and
-*Read photo (Qwen vision)* → activate. Details: `n8n/README.md`.
+**n8n (once):** open http://localhost:5678 → add an *OpenAI* credential named `LM Studio (local)` with
+API key `lm-studio` (any text) and Base URL `http://host.docker.internal:1234/v1` → import
+`n8n/workflows/02-diagnose-agent.json` → select that credential in *LM Studio Chat Model* → activate.
+Details: `n8n/README.md`.
 
 Before importing an edited workflow: `python scripts/check_workflows.py` (syntax-checks every Code node).
 
@@ -93,8 +98,10 @@ data/             manuals_catalog.json  community/ (your collected posts)  sampl
 - **Community fixes:** only 3 sample posts so far. Collect real ones: see `docs/DATA_COLLECTION.md`.
 
 ## Known limits
-- **Groq free tier: 8,000 tokens/minute per model.** One question uses ~3–5k. Several questions in a row → the page
-  shows "could not answer right now"; wait a minute. (The Dev tier removes this.)
+- **Speed:** a question takes ~1 minute on a laptop CPU/GPU (photo + answer). Gemma's "thinking" is switched off
+  (`reasoning_effort: none`), which made it ~8× faster.
+- **Small model (2B):** good at answering from given text, weak at deciding to use tools, which is why the workflow
+  searches *before* calling the model. A bigger model in LM Studio = better answers, slower.
 - **CLIP is weak at text → page** ("filter diagram" may find a dimensions drawing); photo → page works well.
   ColPali would fix this but needs a GPU (`PAGE_EMBEDDER=colpali`).
 - Text search is keyword (BM25), not semantic. Set `TEXT_EMBEDDER=bge-m3` and re-ingest for hybrid dense + sparse.
