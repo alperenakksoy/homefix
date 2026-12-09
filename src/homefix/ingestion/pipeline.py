@@ -20,7 +20,7 @@ def ingest_manual(pdf: Path, meta: ManualMeta, client: QdrantClient, s: Settings
     ensure_collections(client, s)
     pages = render_pages(pdf, s.data_dir / "pages" / meta.manual_id, s.page_dpi)
     blocks = extract_blocks(pdf)
-    chunks = chunk_blocks(blocks, meta.manual_id)
+    chunks = chunk_blocks(blocks, meta.manual_id, s.chunk_tokens, s.chunk_overlap_tokens)
 
     # Crop images of tables/figures so the VLM can later *look* at them.
     # (TODO Phase 2: crop chunk.bbox from the page PNG and set chunk.image_path.)
@@ -69,7 +69,7 @@ def ingest_pdf(pdf: Path, meta: ManualMeta, client: QdrantClient, s: Settings,
     ensure_collections(client, s)
     keep = english_pages(pdf) if english_only else None
     blocks = [b for b in extract_blocks(pdf) if keep is None or b.page_no in keep]
-    chunks = chunk_blocks(blocks, meta.manual_id)
+    chunks = chunk_blocks(blocks, meta.manual_id, s.chunk_tokens, s.chunk_overlap_tokens)
     page_dir = s.data_dir / "pages" / meta.manual_id
     if page_dir.exists() and any(page_dir.glob("page_*.png")):
         pages = [PageImage(int(p.stem[5:]), str(p), 0, 0) for p in sorted(page_dir.glob("page_*.png"))]

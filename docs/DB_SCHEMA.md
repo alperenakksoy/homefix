@@ -2,6 +2,12 @@
 
 Source of truth in code: `src/homefix/vectorstore/collections.py`.
 
+**Current collections:** `manuals_v2` and `forum_v2` (sentence-aligned chunks of at most 200 tokens; `text_dense` is
+**bge-small, 384-d**; `text_sparse` is real **BM25** with stemming, IDF applied by Qdrant), plus `manual_pages`
+(one CLIP vector per page image). The v1 collections `manuals` / `forum_posts` (220-word chunks, hashing
+encoder) are kept as the evaluation baseline. Dimensions come from `TEXT_DIM`; how the collections are searched:
+`docs/RAG_PIPELINE.md`.
+
 ## Why two collections, not one
 Manuals and forum posts differ in **trust, structure, and filters**. Separate collections let us
 (1) tune indexes independently, (2) always *label* evidence by origin for the LLM,
@@ -13,7 +19,7 @@ One collection, several point **kinds** (`kind` payload). A point only carries t
 | kind | vectors | purpose |
 |---|---|---|
 | `page` | `page_colpali` (multivector, 128-d, MaxSim, `hnsw m=0`) | visual page retrieval / rerank |
-| `paragraph` `table` `figure` | `text_dense` (1024, cosine) + `text_sparse` (IDF) | precise text retrieval |
+| `paragraph` `table` `figure` | `text_dense` (`TEXT_DIM`: 384 bge-small, cosine) + `text_sparse` (BM25, IDF) | precise text retrieval |
 
 Payload (all keyword/int fields indexed):
 ```

@@ -9,7 +9,7 @@ Text becomes a list of numbers; similar meaning = nearby numbers. Search = find 
 
 ## 2. Dense vs. sparse (hybrid search)
 Dense = meaning. Sparse = exact words. "E18" and "E81" look nearly identical to a dense model.
-- Code: `retrieval/router.py::_hybrid`, `vectorstore/collections.py` (`Modifier.IDF`).
+- Code: `rag/search.py::hybrid_search` (3 lanes + RRF), `vectorstore/collections.py` (`Modifier.IDF`). Full walkthrough: `docs/RAG_PIPELINE.md`.
 - Try: query only "E18" with sparse disabled, then enabled.
 
 ## 3. Reciprocal Rank Fusion

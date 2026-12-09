@@ -1,0 +1,149 @@
+"""Stage 1 - Query understanding (rules, no LLM).
+
+Turns "my bosh dishwasher flashes E:21-30, still not fixed" + photo facts + memory
+into a structured query:
+    error_codes=["E21"], brand="Bosch", appliance_type="dishwasher",
+    search_text="flashes E21"   (keywords for BM25: no stopwords, no brand/appliance words,
+                                 those become FILTERS instead)
+Every field records where it came from (text / photo / memory / category), so the
+trace can show it and the answer can say "I read E18 on your display".
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass, field
+from typing import Dict, Iterable, List, Optional
+
+from homefix.ingestion.chunker import find_error_codes
+
+COMMON_BRANDS = ["AEG", "Beko", "Bosch", "Electrolux", "Frigidaire", "GE", "Haier", "Hisense", "Hotpoint",
+                 "Indesit", "Kenmore", "LG", "Maytag", "Midea", "Miele", "Panasonic", "Philips", "Samsung",
+                 "Siemens", "Sony", "TCL", "Whirlpool"]
+
+APPLIANCE_WORDS = {
+    "washer": ["washing machine", "washer", "washing"],
+    "dryer": ["tumble dryer", "dryer", "drier"],
+    "dishwasher": ["dishwasher", "dish washer"],
+    "fridge": ["refrigerator", "fridge", "freezer"],
+    "tv": ["television", "tv", "smart tv"],
+}
+
+STOPWORDS = set("""a an and are as at be but by can do does doesn't dont don't for from has have help how i i'm im in is
+it it's its just me my no not of on or our please shows showing still that the there this to too was what when
+which why will with won't wont would you your keeps keep keeps getting get appliance machine problem error code
+display issue""".split())
+
+# Model numbers: letters+digits, 6+ chars, e.g. SHX9PCL5N, MLH25N7BWW, KDL-32WD755
+MODEL_RE = re.compile(r"\b(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])[A-Z0-9][A-Z0-9-]{5,}\b")
+
+
+@dataclass
+class Query:
+    question: str                       # what the user wrote (no system notes)
+    search_text: str                    # keywords for BM25
+    semantic_text: str                  # natural sentence for dense search + reranker
+    error_codes: List[str] = field(default_factory=list)
+    brand: Optional[str] = None
+    model: Optional[str] = None
+    appliance_type: Optional[str] = None
+    follow_up: Optional[str] = None     # what was already tried
+    photo_note: Optional[str] = None    # what the vision model saw (one sentence)
+    origin: Dict[str, str] = field(default_factory=dict)   # field -> text|photo|memory|category
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @staticmethod
+    def from_dict(d: dict) -> "Query":
+        return Query(**{k: d.get(k) for k in Query.__dataclass_fields__ if k in d})
+
+
+def _clean(v) -> Optional[str]:
+    v = str(v or "").strip()
+    return None if v.lower() in {"", "none", "null", "unknown", "n/a", "other"} else v
+
+
+def _find_brand(text: str, brands: Iterable[str]) -> Optional[str]:
+    for b in sorted(set(brands), key=len, reverse=True):
+        if re.search(rf"\b{re.escape(b)}\b", text, re.I):
+            return b
+    return None
+
+
+def _find_appliance(text: str) -> Optional[str]:
+    for app, words in APPLIANCE_WORDS.items():
+        if any(re.search(rf"\b{re.escape(w)}\b", text, re.I) for w in words):
+            return app
+    return None
+
+
+def _find_model(text: str, codes: List[str]) -> Optional[str]:
+    for m in MODEL_RE.findall(text.upper()):
+        if re.sub(r"[-:]", "", m) not in codes:
+            return m
+    return None
+
+
+def analyze(text: str, category: Optional[str] = None, photo: Optional[dict] = None,
+            memory: Optional[str] = None, follow_up: Optional[str] = None,
+            known_brands: Iterable[str] = ()) -> Query:
+    text = (text or "").strip()
+    photo = {k: _clean(v) for k, v in (photo or {}).items()} if photo and not photo.get("error") else {}
+    brands = list(known_brands) + COMMON_BRANDS
+    origin: Dict[str, str] = {}
+
+    # Follow-up: the new message is often short ("still not draining"); the earlier
+    # question carries the topic, the earlier steps must NOT be repeated.
+    earlier_q = None
+    if follow_up:
+        m = re.search(r'Earlier question:\s*"([^"]+)"', follow_up)
+        earlier_q = m.group(1) if m else None
+    topic = f"{text} {earlier_q or ''}".strip()
+
+    codes = find_error_codes(topic)
+    if photo.get("error_code"):
+        for c in find_error_codes(photo["error_code"]) or [re.sub(r"[\s:\-]", "", photo["error_code"].upper())]:
+            if c not in codes:
+                codes.append(c)
+                origin["error_code"] = "photo"
+    if codes and "error_code" not in origin:
+        origin["error_code"] = "text"
+
+    brand = _find_brand(topic, brands)
+    if brand:
+        origin["brand"] = "text"
+    elif photo.get("brand"):
+        brand, origin["brand"] = photo["brand"], "photo"
+    elif memory and _find_brand(memory, brands):
+        brand, origin["brand"] = _find_brand(memory, brands), "memory"
+
+    model = _find_model(topic, codes)
+    if model:
+        origin["model"] = "text"
+    elif photo.get("model"):
+        model, origin["model"] = photo["model"].upper(), "photo"
+    elif memory and _find_model(memory, codes):
+        model, origin["model"] = _find_model(memory, codes), "memory"
+
+    appliance = _clean(category)
+    if appliance:
+        origin["appliance_type"] = "category"
+    elif _find_appliance(topic):
+        appliance, origin["appliance_type"] = _find_appliance(topic), "text"
+    elif photo.get("appliance_type"):
+        appliance, origin["appliance_type"] = photo["appliance_type"].lower(), "photo"
+
+    # Keywords for BM25: brand/appliance are filters, stopwords are noise, codes are gold.
+    drop = STOPWORDS | {w.lower() for w in (brand or "").split()} | \
+        {w for ws in APPLIANCE_WORDS.get(appliance or "", []) for w in ws.lower().split()}
+    words = [w for w in re.findall(r"[A-Za-z0-9:\-']+", topic)
+             if w.lower() not in drop and not find_error_codes(w) and len(w) > 1]
+    search_text = " ".join(dict.fromkeys(words + codes)) or topic
+    semantic = topic + (f" (error code {', '.join(codes)})" if codes and not find_error_codes(text) else "")
+    if photo.get("description"):
+        semantic += f" {photo['description']}"
+
+    return Query(question=text or (earlier_q or ""), search_text=search_text, semantic_text=semantic.strip(),
+                 error_codes=codes, brand=brand, model=model, appliance_type=appliance,
+                 follow_up=(follow_up or None) and follow_up[:300], photo_note=photo.get("description"),
+                 origin=origin)

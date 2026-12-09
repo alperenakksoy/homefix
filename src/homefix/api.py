@@ -1,44 +1,152 @@
-"""Retrieval API for the n8n agent's tools.
+"""HomeFix API: the RAG stages for the n8n workflow, plus manuals, history and memory.
 
     uvicorn homefix.api:app --host 0.0.0.0 --port 8000
 
-GET  /pages/<manual_id>/page_0031.png   rendered manual page
-POST /search {"query": "...", "collection": "manuals"|"forum", "error_code": "E18",
-              "brand": "Bosch", "appliance_type": "washer", "k": 5}
+RAG pipeline (n8n/workflows/04-diagnose-rag.json calls one endpoint per node).
+Every stage takes the STATE returned by the previous one and adds to it:
 
-Ranking: BM25-style sparse search (Qdrant applies IDF), with an exact
-error-code match boosted to the top. With TEXT_EMBEDDER=hashing the dense
-vector is a fake (not semantic), so we use sparse only; with bge-m3 we fuse
-dense + sparse (RRF).
+    POST /rag/analyze   1. query understanding  {text, category, memory, follow_up, photo, visual_pages} -> state
+    POST /rag/retrieve  2. hybrid retrieval      BM25 + dense + error-code lane, RRF, filter relaxation, dedupe
+    POST /rag/rerank    3. cross-encoder rerank
+    POST /rag/context   4. compression           best sentences, token budget, [S1] ids, the LLM prompt
+          (n8n: one LLM call with state.context.prompt)
+    POST /rag/answer    6. grounding             {state, llm_text, llm_error} -> DiagnoseResponse
+
+Also: POST /search (used by the older agent workflow 02), POST /search_images (CLIP),
+GET /pages/<manual_id>/page_0031.png (rendered manual pages).
 """
 from __future__ import annotations
 
+import time
+from functools import lru_cache
 from typing import List, Optional
 
-from fastapi import FastAPI
+from fastapi import Body, FastAPI
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from qdrant_client import QdrantClient, models
+from qdrant_client import QdrantClient
 
 from homefix.config import get_settings
-from homefix.ingestion.chunker import find_error_codes
-from homefix.ingestion.embedders import build_text_embedder, sparse_encode
-from homefix.vectorstore.collections import V_SPARSE, V_TEXT
+from homefix.rag.answer import build_response
+from homefix.rag.context import build_context
+from homefix.rag.query import Query, analyze
+from homefix.rag.rerank import rerank
+from homefix.rag.search import hybrid_search
 
 s = get_settings()
-client = QdrantClient(url=s.qdrant_url, api_key=s.qdrant_api_key or None)
-embedder = build_text_embedder(s.text_embedder, s.text_dim)
-app = FastAPI(title="HomeFix retrieval")
+client = QdrantClient(url=s.qdrant_url, api_key=s.qdrant_api_key or None, check_compatibility=False)
+app = FastAPI(title="HomeFix RAG")
 # Rendered manual pages (data/pages/<manual_id>/page_0031.png) for the evidence panel.
 (s.data_dir / "pages").mkdir(parents=True, exist_ok=True)
 app.mount("/pages", StaticFiles(directory=s.data_dir / "pages"), name="pages")
 
 NONE_VALUES = {"", "none", "null", "n/a", "unknown"}
-STOPWORDS = {"the", "a", "an", "and", "or", "is", "are", "my", "it", "its", "of", "to", "in", "on", "with",
-             "not", "no", "does", "doesn't", "won't", "wont", "there", "still", "shows", "showing", "display",
-             "error", "code", "problem", "appliance", "machine"}
 
 
+def _clean(v: Optional[str]) -> Optional[str]:
+    return None if v is None or v.strip().lower() in NONE_VALUES else v.strip()
+
+
+@lru_cache(maxsize=1)
+def known_brands() -> tuple:
+    """Brands we have manuals for (Qdrant facet over the indexed brand field)."""
+    try:
+        return tuple(h.value for h in client.facet(s.manuals_collection, key="brand", limit=200).hits)
+    except Exception:
+        return ()
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"ok": True, "manuals": s.manuals_collection, "text_embedder": s.text_embedder,
+            "sparse": s.sparse_encoder, "reranker": s.reranker, "context_tokens": s.context_tokens}
+
+
+# --------------------------------------------------------------------------- #
+# The RAG stages
+# --------------------------------------------------------------------------- #
+def _ms(t0: float) -> str:
+    return f"{(time.perf_counter() - t0) * 1000:.0f} ms"
+
+
+class AnalyzeIn(BaseModel):
+    text: str = ""
+    category: Optional[str] = None
+    memory: Optional[str] = None
+    follow_up: Optional[str] = None
+    photo: Optional[dict] = None           # what the vision model read: error_code, brand, model, ...
+    visual_pages: List[dict] = []          # CLIP matches for the photo
+
+
+@app.post("/rag/analyze")
+def rag_analyze(inp: AnalyzeIn) -> dict:
+    t0 = time.perf_counter()
+    q = analyze(inp.text, _clean(inp.category), inp.photo, inp.memory, inp.follow_up, known_brands())
+    found = [f"{k}={getattr(q, k) if k != 'error_code' else ','.join(q.error_codes)} ({v})" for k, v in q.origin.items()]
+    return {"input": inp.model_dump(), "query": q.to_dict(),
+            "trace": [{"title": "1. Query understanding (rules, no LLM)",
+                       "detail": f"{'; '.join(found) or 'no code/brand/model found'} · keywords: \"{q.search_text}\" · {_ms(t0)}"}]}
+
+
+@app.post("/rag/retrieve")
+def rag_retrieve(state: dict = Body(...)) -> dict:
+    t0 = time.perf_counter()
+    q = Query.from_dict(state["query"])
+    man = hybrid_search(client, s, q, "manual", k=20)
+    forum = hybrid_search(client, s, q, "forum", k=5)
+    lanes = ", ".join(f"{k} {v}" for k, v in man["lanes"].items())
+    detail = (f"manuals: {len(man['candidates'])} candidates (lanes: {lanes}; RRF fused) · filter: {man['filter']}"
+              f" · {man['duplicates_merged']} duplicate chunks merged · community: {len(forum['candidates'])} · {_ms(t0)}")
+    return {**state, "candidates": {"manual": man["candidates"], "forum": forum["candidates"]},
+            "retrieval": {"filter": man["filter"], "lanes": man["lanes"], "duplicates_merged": man["duplicates_merged"]},
+            "trace": state.get("trace", []) + [{"title": "2. Hybrid retrieval (BM25 + dense + error code)", "detail": detail}]}
+
+
+@app.post("/rag/rerank")
+def rag_rerank(state: dict = Body(...)) -> dict:
+    t0 = time.perf_counter()
+    q = Query.from_dict(state["query"])
+    man = rerank(q, state["candidates"]["manual"], s.reranker)
+    forum = rerank(q, state["candidates"]["forum"], s.reranker)
+    top = ", ".join(f"{c['cite'].split(':', 1)[1]} {c['relevance']:.2f}" for c in man[:3])
+    return {**state, "candidates": {"manual": man, "forum": forum},
+            "trace": state.get("trace", []) + [{"title": f"3. Rerank ({s.reranker})",
+                                                "detail": f"top: {top or 'none'} · {_ms(t0)}"}]}
+
+
+@app.post("/rag/context")
+def rag_context(state: dict = Body(...)) -> dict:
+    t0 = time.perf_counter()
+    q = Query.from_dict(state["query"])
+    inp = state.get("input") or {}
+    photo, pages = inp.get("photo") or {}, inp.get("visual_pages") or []
+    visual = ({**pages[0], "notes": photo.get("page_notes")}
+              if pages and photo.get("page_relevant") and photo.get("page_notes") else None)
+    ctx = build_context(q, state["candidates"]["manual"], state["candidates"]["forum"],
+                        s.context_tokens, s.reranker, visual)
+    tk = ctx["tokens"]
+    detail = (f"{len(ctx['sources'])} passages · {tk['context']} context tokens (budget {s.context_tokens}) vs "
+              f"{tk['naive_top5_chunks']} for top-5 whole chunks: {tk['saved_pct']}% fewer · "
+              f"{'enough evidence' if ctx['enough_evidence'] else 'NOT enough evidence: no LLM call'} · {_ms(t0)}")
+    return {**state, "context": ctx,
+            "trace": state.get("trace", []) + [{"title": "4. Context compression (token budget)", "detail": detail}]}
+
+
+class AnswerIn(BaseModel):
+    state: dict
+    llm_text: Optional[str] = None
+    llm_error: Optional[str] = None
+    llm_skipped: bool = False
+
+
+@app.post("/rag/answer")
+def rag_answer(inp: AnswerIn) -> dict:
+    return build_response(inp.state, inp.llm_text, inp.llm_error, inp.llm_skipped)
+
+
+# --------------------------------------------------------------------------- #
+# /search: one retrieval call (tools of the older agent workflow 02)
+# --------------------------------------------------------------------------- #
 class SearchRequest(BaseModel):
     query: str
     collection: str = "manuals"          # manuals | forum
@@ -49,82 +157,18 @@ class SearchRequest(BaseModel):
     compact: bool = False      # True for the LLM tools: short text, only useful fields (saves tokens)
 
 
-def _clean(v: Optional[str]) -> Optional[str]:
-    return None if v is None or v.strip().lower() in NONE_VALUES else v.strip()
-
-
-def _query(coll: str, text: str, must: List[models.Condition], must_not: List[models.Condition], k: int):
-    flt = models.Filter(must=must or None, must_not=must_not or None)
-    idx, val = sparse_encode(text)
-    sparse = models.SparseVector(indices=idx, values=val)
-    if s.text_embedder == "hashing":
-        return client.query_points(coll, query=sparse, using=V_SPARSE, query_filter=flt,
-                                   limit=k, with_payload=True).points
-    dense = embedder.embed([text])[0]
-    return client.query_points(
-        coll, prefetch=[models.Prefetch(query=dense, using=V_TEXT, filter=flt, limit=k * 4),
-                        models.Prefetch(query=sparse, using=V_SPARSE, filter=flt, limit=k * 4)],
-        query=models.FusionQuery(fusion=models.Fusion.RRF), limit=k, with_payload=True).points
-
-
-def _brand(brand: str) -> models.FieldCondition:
-    """Keyword match is case-sensitive: accept "BOSCH", "bosch", "Bosch", "LG"."""
-    variants = list({brand, brand.lower(), brand.upper(), brand.title(), brand.capitalize()})
-    return models.FieldCondition(key="brand", match=models.MatchAny(any=variants))
-
-
-def _eq(key: str, value: str) -> models.FieldCondition:
-    return models.FieldCondition(key=key, match=models.MatchValue(value=value))
-
-
-@app.get("/health")
-def health() -> dict:
-    return {"ok": True}
-
-
 @app.post("/search")
 def search(req: SearchRequest) -> dict:
-    coll = s.manuals_collection if req.collection == "manuals" else s.forum_collection
-    code = _clean(req.error_code)
-    # canonical form ("E:18" -> "E18"), the same as at ingestion time
-    codes = (find_error_codes(code) or [code.replace(':', '').replace('-', '')]) if code else find_error_codes(req.query)
-    appliance = _clean(req.appliance_type)
-    brand = _clean(req.brand)
-    # Brand / appliance are already filters; as query words they just add noise.
-    drop = STOPWORDS | {w.lower() for w in [brand or "", appliance or ""] for w in w.split()}
-    words = [w for w in req.query.split() if w.lower().strip(".,!?") not in drop]
-    text = " ".join([*words, *codes]) or req.query
-    must_not = [_eq("kind", "page")] if coll == s.manuals_collection else []
-
-    # Try the most specific filter first, then relax it if nothing matches
-    # (e.g. user has a Bosch washer but we only have a Midea washer manual).
-    filter_levels = [
-        [c for c in [appliance and _eq("appliance_type", appliance.lower()), brand and _brand(brand)] if c],
-        [c for c in [appliance and _eq("appliance_type", appliance.lower())] if c],
-        [],
-    ]
-    hits, relaxed = [], 0
-    for level, must in enumerate(filter_levels):
-        found = []
-        for c in codes:  # exact error-code matches first
-            found += _query(coll, text, must + [_eq("error_codes", c)], must_not, req.k)
-        found += _query(coll, text, must, must_not, req.k)
-        seen, hits = set(), []
-        for h in found:
-            if h.id not in seen:
-                seen.add(h.id)
-                hits.append(h)
-        if hits:
-            relaxed = level
-            break
-
-    keep = {"manual_id", "brand", "model", "page_no", "section_path", "kind", "text",       # manuals
-            "post_id", "source", "url", "title", "body", "accepted_answer", "resolved", "score"}  # forum
+    q = analyze(req.query, _clean(req.appliance_type),
+                {"error_code": _clean(req.error_code), "brand": _clean(req.brand)}, known_brands=known_brands())
+    source = "manual" if req.collection == "manuals" else "forum"
+    res = hybrid_search(client, s, q, source, k=max(req.k * 3, 10))
+    hits = rerank(q, res["candidates"], s.reranker, top_n=req.k)
+    keep = {"manual_id", "brand", "model", "page_no", "section_path", "kind", "text",
+            "post_id", "source", "url", "title", "body", "accepted_answer", "resolved", "score"}
     out = []
-    for h in hits[: req.k]:
-        p = dict(h.payload or {})
-        p.pop("bbox", None)
-        exact = bool(set(codes) & set(p.get("error_codes") or []))
+    for h in hits:
+        p = {**h, "source": h.get("site"), "score": h.get("votes")} if source == "forum" else dict(h)
         if req.compact:   # every token here is re-sent to the LLM on each agent step
             p = {k: v for k, v in p.items() if k in keep and v not in (None, "", [])}
             for f in ("text", "body", "accepted_answer"):
@@ -132,11 +176,14 @@ def search(req: SearchRequest) -> dict:
                     p[f] = p[f][:500] + "…"
             if "section_path" in p:
                 p["section_path"] = " > ".join(p["section_path"][-2:])
-        else:
-            p["score"] = round(float(h.score), 4)
-        p["exact_code_match"] = exact
+        p["exact_code_match"] = bool(h.get("exact_code"))
         out.append(p)
-    return {"results": out, "filters_relaxed": relaxed > 0, "codes": codes}
+    return {"results": out, "filters_relaxed": res["filter"] != filter_name_strict(q), "codes": q.error_codes}
+
+
+def filter_name_strict(q: Query) -> str:
+    from homefix.rag.search import filter_levels
+    return filter_levels(q)[0][0]
 
 
 # --------------------------------------------------------------------------- #
@@ -148,7 +195,7 @@ import shutil
 
 from fastapi import File, Form, HTTPException, UploadFile
 
-from homefix.ingestion.embedders import build_page_embedder
+from homefix.ingestion.embedders import build_page_embedder, build_text_embedder
 from homefix.ingestion.pipeline import ingest_pdf
 from homefix.schemas import ManualMeta
 
@@ -244,7 +291,9 @@ def upload_manual(file: UploadFile = File(...), brand: str = Form(""), model: st
 
     meta = ManualMeta(manual_id=manual_id, brand=brand, model=model, appliance_type=category, source_file=pdf.name)
     try:
-        r = ingest_pdf(pdf, meta, client, s, embedder, build_page_embedder(s.page_embedder))
+        r = ingest_pdf(pdf, meta, client, s, build_text_embedder(s.text_embedder, s.text_dim),
+                       build_page_embedder(s.page_embedder))
+        known_brands.cache_clear()          # a new brand may have arrived
     except Exception as e:
         raise HTTPException(500, f"Could not read this PDF: {e}")
     if r["chunks"] == 0:

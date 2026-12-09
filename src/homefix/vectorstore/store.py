@@ -8,7 +8,7 @@ from typing import List, Optional
 from qdrant_client import QdrantClient, models
 
 from homefix.config import Settings
-from homefix.ingestion.embedders import (PageEmbedder, TextEmbedder, sparse_encode)
+from homefix.ingestion.embedders import PageEmbedder, TextEmbedder, build_sparse_encoder
 from homefix.schemas import ForumPost, ManualChunk, ManualMeta, PageImage
 from homefix.vectorstore.collections import V_PAGE, V_SPARSE, V_TEXT
 
@@ -20,23 +20,33 @@ def point_id(*parts: object) -> str:
     return str(uuid.uuid5(_NS, "|".join(map(str, parts))))
 
 
-def _sv(text: str) -> models.SparseVector:
-    idx, val = sparse_encode(text)
-    return models.SparseVector(indices=idx, values=val)
+def _svs(s: Settings, texts: List[str]) -> List[models.SparseVector]:
+    """BM25 vectors for documents (the query side is in homefix.rag.search)."""
+    return [models.SparseVector(indices=i, values=v)
+            for i, v in build_sparse_encoder(s.sparse_encoder).encode_docs(texts)]
+
+
+def chunk_index_text(c: ManualChunk) -> str:
+    """What we embed for a chunk: its section path + text. The heading carries
+    meaning the chunk text often lacks ("Troubleshooting > Water in the base")."""
+    head = " > ".join(p.strip() for p in c.section_path[-2:] if p.strip())
+    return f"{head}: {c.text}" if head else c.text
 
 
 def upsert_chunks(client: QdrantClient, s: Settings, meta: ManualMeta,
                   chunks: List[ManualChunk], embedder: TextEmbedder, batch: int = 64) -> int:
     for i in range(0, len(chunks), batch):
         part = chunks[i:i + batch]
-        dense = embedder.embed([c.text or " ".join(c.section_path) for c in part])
+        texts = [chunk_index_text(c) for c in part]
+        dense = embedder.embed(texts)
+        sparse = _svs(s, texts)
         points = []
-        for c, d in zip(part, dense):
+        for c, d, sv in zip(part, dense, sparse):
             payload = {**asdict(c), "brand": meta.brand, "model": meta.model,
                        "appliance_type": meta.appliance_type, "language": meta.language}
             points.append(models.PointStruct(
                 id=point_id(c.manual_id, c.page_no, c.kind, c.text[:80]),
-                vector={V_TEXT: d, V_SPARSE: _sv(c.text)},
+                vector={V_TEXT: d, V_SPARSE: sv},
                 payload=payload))
         client.upsert(s.manuals_collection, points)
     return len(chunks)
@@ -62,6 +72,6 @@ def upsert_forum(client: QdrantClient, s: Settings, posts: List[ForumPost],
     dense = embedder.embed(texts)
     client.upsert(s.forum_collection, [
         models.PointStruct(id=point_id(p.source, p.post_id),
-                           vector={V_TEXT: d, V_SPARSE: _sv(t)}, payload=asdict(p))
-        for p, d, t in zip(posts, dense, texts)])
+                           vector={V_TEXT: d, V_SPARSE: sv}, payload=asdict(p))
+        for p, d, sv in zip(posts, dense, _svs(s, texts))])
     return len(posts)

@@ -18,7 +18,9 @@ ml = [
   "pillow",
 ]
 crawl = ["httpx", "beautifulsoup4"]
-api = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart"]
+api = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart",
+       "fastembed>=0.4",   # bge-small dense, BM25, cross-encoder reranker (ONNX on CPU)
+       "tiktoken"]         # token counting for chunk sizes and the context budget
 vision = ["fastembed>=0.4", "pillow"]   # CLIP image retrieval on CPU (ONNX, no torch)  # retrieval API for the n8n agent
 dev = ["pytest"]
 

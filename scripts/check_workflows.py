@@ -23,4 +23,17 @@ for wf in sorted(Path(__file__).resolve().parents[1].glob("n8n/workflows/*.json"
         print(f"{status:12} {wf.name} :: {n['name']}")
         if r.returncode:
             print("   ", r.stderr.strip().splitlines()[-1] if r.stderr.strip() else r.stderr)
+
+# The LLM's system message lives in the n8n node (so it is visible there) AND in
+# homefix.rag.answer.SYSTEM_PROMPT (tested, token-counted). They must be identical.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from homefix.rag.answer import SYSTEM_PROMPT  # noqa: E402
+
+for wf in sorted(Path(__file__).resolve().parents[1].glob("n8n/workflows/*.json")):
+    for n in json.loads(wf.read_text())["nodes"]:
+        if n["type"].endswith("chainLlm"):
+            msgs = n["parameters"].get("messages", {}).get("messageValues", [])
+            same = any(m.get("message") == SYSTEM_PROMPT for m in msgs)
+            ok &= same
+            print(f"{'ok' if same else 'PROMPT DRIFT':12} {wf.name} :: {n['name']} system prompt == SYSTEM_PROMPT")
 sys.exit(0 if ok else 1)
