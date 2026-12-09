@@ -109,7 +109,9 @@ def evidence(sources: List[dict], visual_pages: List[dict]) -> tuple:
                           "similarity": round(float(s.get("relevance") or 0), 2)})
             continue
         sec = s.get("section_path") or []
-        section = " > ".join(p.split("\n")[-1].strip() for p in (sec[-2:] if isinstance(sec, list) else [str(sec)]))
+        # "17\u2000Troubleshooting" (page number glued to a PDF heading) -> "Troubleshooting"
+        section = " > ".join(re.sub(r"^[\d\s\u2000-\u200b]+", "", p.split("\n")[-1]).strip()
+                             for p in (sec[-2:] if isinstance(sec, list) else [str(sec)]))
         if s.get("also_in"):
             section += f" (same text in {len(s['also_in'])} similar manual{'s' if len(s['also_in']) > 1 else ''})"
         if s["cite"] in manual:                           # two passages from one page

@@ -10,8 +10,15 @@ import EvidencePanel from "./components/EvidencePanel";
 import HelpLinks from "./components/HelpLinks";
 import HistoryView from "./components/HistoryView";
 import MemoryView from "./components/MemoryView";
+import Icon from "./components/Icon";
 
 type View = "diagnose" | "history" | "memory";
+
+const NAV: { id: View; label: string; icon: string }[] = [
+  { id: "diagnose", label: "Diagnose", icon: "search" },
+  { id: "history", label: "History", icon: "clock" },
+  { id: "memory", label: "My appliances", icon: "house" },
+];
 
 /** Compact summary of an earlier case, sent with a follow-up question (kept short: tokens cost). */
 function caseSummary(h: HistoryEntry): string {
@@ -88,15 +95,22 @@ export default function App() {
 
   return (
     <>
-      <header>
-        <div className="logo">Home<span>Fix</span></div>
-        <span className="tagline">Fix home appliances with your manual + real repair stories</span>
-        <nav aria-label="Sections">
-          <button className={view === "diagnose" ? "on" : ""} onClick={() => setView("diagnose")}>🔍 Diagnose</button>
-          <button className={view === "history" ? "on" : ""} onClick={() => setView("history")}>🕘 History</button>
-          <button className={view === "memory" ? "on" : ""} onClick={() => setView("memory")}>🧠 My appliances</button>
-        </nav>
-        <span className="badge">{import.meta.env.VITE_API_MODE === "real" ? "LIVE API" : "MOCK DATA"}</span>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <button className="wordmark" onClick={() => setView("diagnose")} aria-label="HomeFix home">
+            <Icon name="wrench" size={18} /> HomeFix
+          </button>
+          <nav className="segmented" aria-label="Sections">
+            {NAV.map((n) => (
+              <button key={n.id} className={view === n.id ? "on" : ""} onClick={() => setView(n.id)} aria-current={view === n.id ? "page" : undefined}>
+                <Icon name={n.icon} size={16} /><span>{n.label}</span>
+              </button>
+            ))}
+            <a href="/architecture" target="_blank" rel="noopener noreferrer" title="Opens the live pipeline view in a new tab">
+              <Icon name="flow" size={16} /><span>How it works</span>
+            </a>
+          </nav>
+        </div>
       </header>
 
       {view === "history" && (
@@ -106,6 +120,11 @@ export default function App() {
         <main className="single"><MemoryView categories={categories} onChange={refreshMemory} /></main>
       )}
       {view === "diagnose" && (
+        <>
+        <div className="page-title">
+          <h1>What's wrong with your appliance?</h1>
+          <p>Answers come from the official manual, with every step linked to its page.</p>
+        </div>
         <main className="grid">
           <div>
             <CategoryPicker categories={categories} selected={category} onSelect={setCategory}
@@ -113,7 +132,7 @@ export default function App() {
             <ManualList category={current} manuals={categoryManuals} onUploaded={(m) => refresh(m.appliance_type)} />
             {followUp && (
               <div className="card followup">
-                <div><b>↪ Following up on:</b> {followUp.question}</div>
+                <div className="row-icon"><Icon name="reply" size={18} /><b>Following up on:</b> {followUp.question}</div>
                 <div className="meta">The assistant knows what was already suggested and will look for the next likely cause.</div>
                 <button className="link" onClick={() => setFollowUp(null)}>Cancel follow-up</button>
               </div>
@@ -121,7 +140,7 @@ export default function App() {
             {memoryNote(appliances, category) && (
               <label className="memory-chip">
                 <input type="checkbox" checked={useMemory} onChange={(e) => setUseMemory(e.target.checked)} />
-                🧠 Using memory: <b>{memoryNote(appliances, category).replace(/^The user's [^:]+: /, "")}</b>
+                <Icon name="house" size={16} /> Using your saved appliance: <b>{memoryNote(appliances, category).replace(/^The user's [^:]+: /, "")}</b>
               </label>
             )}
             <ProblemForm text={text} onText={setText} image={image} onImage={setImage}
@@ -141,6 +160,7 @@ export default function App() {
             )}
           </div>
         </main>
+        </>
       )}
     </>
   );

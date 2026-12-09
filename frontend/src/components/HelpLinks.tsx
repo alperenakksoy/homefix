@@ -1,6 +1,7 @@
 import type { HelpLink } from "../api/types";
+import Icon from "./Icon";
 
-const ICON: Record<HelpLink["kind"], string> = { reddit: "💬", youtube: "▶", ifixit: "🔧" };
+const ICON: Record<HelpLink["kind"], string> = { reddit: "bubble", youtube: "play", ifixit: "wrench" };
 
 /** "Find more help" buttons: ready-made searches on Reddit / YouTube / iFixit. */
 export default function HelpLinks({ links }: { links?: HelpLink[] }) {
@@ -11,7 +12,7 @@ export default function HelpLinks({ links }: { links?: HelpLink[] }) {
       <div className="help">
         {links.map((l) => (
           <a key={l.url} className={"help-btn " + l.kind} href={l.url} target="_blank" rel="noopener noreferrer">
-            <span aria-hidden="true">{ICON[l.kind]}</span> {l.label} ↗
+            <Icon name={ICON[l.kind]} size={16} /> {l.label} <Icon name="external" size={14} className="ext" />
           </a>
         ))}
       </div>

@@ -12,12 +12,15 @@ Every stage takes the STATE returned by the previous one and adds to it:
           (n8n: one LLM call with state.context.prompt)
     POST /rag/answer    6. grounding             {state, llm_text, llm_error} -> DiagnoseResponse
 
-Also: POST /search (used by the older agent workflow 02), POST /search_images (CLIP),
+Also: GET /rag/events (live Server-Sent Events of every stage, for the /architecture page),
+GET /rag/stats (index facts for that page), POST /search (used by the older agent workflow 02), POST /search_images (CLIP),
 GET /pages/<manual_id>/page_0031.png (rendered manual pages).
 """
 from __future__ import annotations
 
+import re
 import time
+import uuid
 from functools import lru_cache
 from typing import List, Optional
 
@@ -27,6 +30,7 @@ from pydantic import BaseModel
 from qdrant_client import QdrantClient
 
 from homefix.config import get_settings
+from homefix.events import bus
 from homefix.rag.answer import build_response
 from homefix.rag.context import build_context
 from homefix.rag.query import Query, analyze
@@ -62,11 +66,83 @@ def health() -> dict:
             "sparse": s.sparse_encoder, "reranker": s.reranker, "context_tokens": s.context_tokens}
 
 
+@lru_cache(maxsize=1)
+def index_stats() -> dict:
+    """Facts about the index and the pipeline, for the architecture page (cached; cleared on upload)."""
+    from collections import Counter
+
+    from homefix.rag.answer import SYSTEM_PROMPT
+    from homefix.rag.context import MAX_SOURCES, NAIVE_TOP_K
+    from homefix.rag.rerank import CE_MODEL, MIN_RELEVANCE
+    from homefix.rag.search import LANE_WEIGHT, RRF_K
+    from homefix.tokens import count_tokens
+
+    tokens, kinds, manuals, codes, off = [], Counter(), set(), set(), None
+    while True:
+        pts, off = client.scroll(s.manuals_collection, limit=1000, offset=off, with_vectors=False,
+                                 with_payload=["manual_id", "text", "kind", "error_codes"])
+        for p in pts:
+            d = p.payload or {}
+            tokens.append(count_tokens(d.get("text") or ""))
+            kinds[d.get("kind") or "paragraph"] += 1
+            manuals.add(d.get("manual_id"))
+            codes.update(d.get("error_codes") or [])
+        if off is None:
+            break
+    edges = [0, 25, 50, 75, 100, 125, 150, 175, 200, 10_000]
+    hist = [{"from": a, "to": b if b < 10_000 else None, "count": sum(a <= x < b for x in tokens)}
+            for a, b in zip(edges, edges[1:])]
+
+    def count(coll: str) -> int:
+        try:
+            return client.count(coll).count
+        except Exception:
+            return 0
+
+    tokens.sort()
+    return {
+        "collections": {"manuals": {"name": s.manuals_collection, "points": len(tokens)},
+                        "forum": {"name": s.forum_collection, "points": count(s.forum_collection)},
+                        "pages": {"name": s.page_images_collection, "points": count(s.page_images_collection)}},
+        "manuals": len(manuals), "error_codes": len(codes), "kinds": dict(kinds),
+        "chunk_tokens": {"median": tokens[len(tokens) // 2] if tokens else 0, "max": tokens[-1] if tokens else 0,
+                         "total": sum(tokens), "histogram": hist},
+        "settings": {"chunk_tokens": s.chunk_tokens, "chunk_overlap_tokens": s.chunk_overlap_tokens,
+                     "context_tokens": s.context_tokens, "min_relevance": MIN_RELEVANCE, "rrf_k": RRF_K,
+                     "lane_weights": LANE_WEIGHT, "max_sources": MAX_SOURCES, "naive_top_k": NAIVE_TOP_K},
+        "models": {"dense": "BAAI/bge-small-en-v1.5 (384-d, CPU)", "sparse": "Qdrant/bm25",
+                   "reranker": CE_MODEL, "image": "CLIP ViT-B/32 (512-d)",
+                   "llm": "openai/gpt-oss-20b on Groq, called once by n8n", "vision": "qwen/qwen3.8-27b on Groq"},
+        "system_prompt_tokens": count_tokens(SYSTEM_PROMPT),
+    }
+
+
+@app.get("/rag/stats")
+def rag_stats() -> dict:
+    return index_stats()
+
+
 # --------------------------------------------------------------------------- #
 # The RAG stages
 # --------------------------------------------------------------------------- #
 def _ms(t0: float) -> str:
     return f"{(time.perf_counter() - t0) * 1000:.0f} ms"
+
+
+def _elapsed(t0: float) -> float:
+    return round((time.perf_counter() - t0) * 1000, 1)
+
+
+# Same rule as the n8n "Gas mentioned?" node: the architecture page shows where the run stops.
+GAS_RE = re.compile(r"\b(gas|propane|carbon monoxide|co alarm)\b", re.I)
+
+
+@app.get("/rag/events")
+async def rag_events():
+    """Server-Sent Events: every RAG stage, live, for the architecture page."""
+    from fastapi.responses import StreamingResponse
+    return StreamingResponse(bus.stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 class AnalyzeIn(BaseModel):
@@ -83,9 +159,11 @@ def rag_analyze(inp: AnalyzeIn) -> dict:
     t0 = time.perf_counter()
     q = analyze(inp.text, _clean(inp.category), inp.photo, inp.memory, inp.follow_up, known_brands())
     found = [f"{k}={getattr(q, k) if k != 'error_code' else ','.join(q.error_codes)} ({v})" for k, v in q.origin.items()]
-    return {"input": inp.model_dump(), "query": q.to_dict(),
-            "trace": [{"title": "1. Query understanding (rules, no LLM)",
-                       "detail": f"{'; '.join(found) or 'no code/brand/model found'} · keywords: \"{q.search_text}\" · {_ms(t0)}"}]}
+    out = {"run_id": uuid.uuid4().hex[:12], "input": inp.model_dump(), "query": q.to_dict(),
+           "trace": [{"title": "1. Query understanding (rules, no LLM)",
+                      "detail": f"{'; '.join(found) or 'no code/brand/model found'} · keywords: \"{q.search_text}\" · {_ms(t0)}"}]}
+    bus.publish(out["run_id"], "understand", {**out, "gas": bool(GAS_RE.search(q.question or ""))}, _elapsed(t0))
+    return out
 
 
 @app.post("/rag/retrieve")
@@ -97,9 +175,11 @@ def rag_retrieve(state: dict = Body(...)) -> dict:
     lanes = ", ".join(f"{k} {v}" for k, v in man["lanes"].items())
     detail = (f"manuals: {len(man['candidates'])} candidates (lanes: {lanes}; RRF fused) · filter: {man['filter']}"
               f" · {man['duplicates_merged']} duplicate chunks merged · community: {len(forum['candidates'])} · {_ms(t0)}")
-    return {**state, "candidates": {"manual": man["candidates"], "forum": forum["candidates"]},
-            "retrieval": {"filter": man["filter"], "lanes": man["lanes"], "duplicates_merged": man["duplicates_merged"]},
-            "trace": state.get("trace", []) + [{"title": "2. Hybrid retrieval (BM25 + dense + error code)", "detail": detail}]}
+    out = {**state, "candidates": {"manual": man["candidates"], "forum": forum["candidates"]},
+           "retrieval": {"filter": man["filter"], "lanes": man["lanes"], "duplicates_merged": man["duplicates_merged"]},
+           "trace": state.get("trace", []) + [{"title": "2. Hybrid retrieval (BM25 + dense + error code)", "detail": detail}]}
+    bus.publish(state.get("run_id", "?"), "retrieve", out, _elapsed(t0))
+    return out
 
 
 @app.post("/rag/rerank")
@@ -109,9 +189,11 @@ def rag_rerank(state: dict = Body(...)) -> dict:
     man = rerank(q, state["candidates"]["manual"], s.reranker)
     forum = rerank(q, state["candidates"]["forum"], s.reranker)
     top = ", ".join(f"{c['cite'].split(':', 1)[1]} {c['relevance']:.2f}" for c in man[:3])
-    return {**state, "candidates": {"manual": man, "forum": forum},
-            "trace": state.get("trace", []) + [{"title": f"3. Rerank ({s.reranker})",
-                                                "detail": f"top: {top or 'none'} · {_ms(t0)}"}]}
+    out = {**state, "candidates": {"manual": man, "forum": forum},
+           "trace": state.get("trace", []) + [{"title": f"3. Rerank ({s.reranker})",
+                                               "detail": f"top: {top or 'none'} · {_ms(t0)}"}]}
+    bus.publish(state.get("run_id", "?"), "rerank", out, _elapsed(t0))
+    return out
 
 
 @app.post("/rag/context")
@@ -128,8 +210,10 @@ def rag_context(state: dict = Body(...)) -> dict:
     detail = (f"{len(ctx['sources'])} passages · {tk['context']} context tokens (budget {s.context_tokens}) vs "
               f"{tk['naive_top5_chunks']} for top-5 whole chunks: {tk['saved_pct']}% fewer · "
               f"{'enough evidence' if ctx['enough_evidence'] else 'NOT enough evidence: no LLM call'} · {_ms(t0)}")
-    return {**state, "context": ctx,
-            "trace": state.get("trace", []) + [{"title": "4. Context compression (token budget)", "detail": detail}]}
+    out = {**state, "context": ctx,
+           "trace": state.get("trace", []) + [{"title": "4. Context compression (token budget)", "detail": detail}]}
+    bus.publish(state.get("run_id", "?"), "compress", out, _elapsed(t0))
+    return out
 
 
 class AnswerIn(BaseModel):
@@ -141,7 +225,12 @@ class AnswerIn(BaseModel):
 
 @app.post("/rag/answer")
 def rag_answer(inp: AnswerIn) -> dict:
-    return build_response(inp.state, inp.llm_text, inp.llm_error, inp.llm_skipped)
+    t0 = time.perf_counter()
+    res = build_response(inp.state, inp.llm_text, inp.llm_error, inp.llm_skipped)
+    bus.publish(inp.state.get("run_id", "?"), "answer",
+                {"response": res, "llm_text": inp.llm_text, "llm_error": inp.llm_error, "llm_skipped": inp.llm_skipped},
+                _elapsed(t0))
+    return res
 
 
 # --------------------------------------------------------------------------- #
@@ -294,6 +383,7 @@ def upload_manual(file: UploadFile = File(...), brand: str = Form(""), model: st
         r = ingest_pdf(pdf, meta, client, s, build_text_embedder(s.text_embedder, s.text_dim),
                        build_page_embedder(s.page_embedder))
         known_brands.cache_clear()          # a new brand may have arrived
+        index_stats.cache_clear()
     except Exception as e:
         raise HTTPException(500, f"Could not read this PDF: {e}")
     if r["chunks"] == 0:
@@ -345,6 +435,8 @@ def search_images(req: ImageSearchRequest) -> dict:
         "page_image_url": f"/pages/{e['hit'].payload['manual_id']}/page_{e['hit'].payload['page_no']:04d}.png",
     } for e in best]
     out = {"results": results}
+    if req.image_b64:      # a user's photo: the start of a question with a photo
+        bus.publish("photo", "image", {"results": results}, None)
     if req.include_top_image and best:
         out["top_page_b64"] = vision.page_jpeg_b64(best[0]["hit"].payload["image_path"])
     return out

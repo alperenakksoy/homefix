@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Category, Manual } from "../api/types";
 import UploadForm from "./UploadForm";
+import Icon, { categoryIcon } from "./Icon";
 
 interface Props {
   category: Category | null;
@@ -15,7 +16,7 @@ export default function ManualList({ category, manuals, onUploaded }: Props) {
 
   return (
     <section className="card">
-      <h2>{category.icon} {category.label} manuals</h2>
+      <h2><Icon name={categoryIcon(category.id)} size={18} /> {category.label} manuals</h2>
       {manuals.length === 0 ? (
         <div className="meta">No manuals for this category yet. Add one so HomeFix can give official instructions;
           until then answers come from community fixes only.</div>
@@ -23,7 +24,7 @@ export default function ManualList({ category, manuals, onUploaded }: Props) {
         <div className="manuals">
           {manuals.map((m) => (
             <div key={m.id} className="manual">
-              <div className="pdf">PDF</div>
+              <div className="pdf"><Icon name="doc" size={18} /></div>
               <div><b>{m.name}</b><small>{m.pages} pages · ready</small></div>
             </div>
           ))}
@@ -33,7 +34,7 @@ export default function ManualList({ category, manuals, onUploaded }: Props) {
         <UploadForm category={category.id} onCancel={() => setAdding(false)}
                     onDone={(m) => { setAdding(false); onUploaded(m); }} />
       ) : (
-        <button type="button" className="drop" onClick={() => setAdding(true)}>+ Add a manual for {category.label.toLowerCase()}</button>
+        <button type="button" className="drop" onClick={() => setAdding(true)}><Icon name="plus" size={14} /> Add a manual for {category.label.toLowerCase()}</button>
       )}
     </section>
   );

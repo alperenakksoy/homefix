@@ -96,6 +96,9 @@ export interface DiagnoseResponse {
   forum_evidence: ForumEvidence[];
   trace: TraceStep[];
   help_links?: HelpLink[];
+  /** llm = written by the model · extractive = model unavailable, manual sentences used · no_evidence = no model call */
+  answer_mode?: "llm" | "extractive" | "no_evidence";
+  tokens?: { context: number; prompt: number; naive_top5_chunks: number; retrieved?: number; saved_pct: number };
 }
 
 /** One saved diagnosis (History). */

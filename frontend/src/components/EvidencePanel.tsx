@@ -1,9 +1,10 @@
 import type { DiagnoseResponse, ForumEvidence, ManualEvidence } from "../api/types";
+import Icon from "./Icon";
 
 function ManualCard({ e }: { e: ManualEvidence }) {
   return (
     <div className="page" id={e.id}>
-      {e.matched_by && e.matched_by !== "text" && <span className="pill img">🖼 matched by image</span>}{" "}
+      {e.matched_by && e.matched_by !== "text" && <span className="pill img"><Icon name="image" size={13} /> matched by image</span>}{" "}
       <b>{e.section}</b> <span className="muted">(p.{e.page} · {e.manual_name})</span>
       {e.table ? (
         <table>
@@ -25,7 +26,7 @@ function ManualCard({ e }: { e: ManualEvidence }) {
       {e.page_image_url && (
         <a className={"page-thumb" + (e.matched_by === "image" ? " big" : "")} href={e.page_image_url} target="_blank" rel="noopener noreferrer" title="Open the full manual page">
           <img src={e.page_image_url} alt={`Manual page ${e.page}`} loading="lazy" />
-          <span>Open page {e.page} ↗</span>
+          <span>Open page {e.page} <Icon name="external" size={12} /></span>
         </a>
       )}
     </div>
@@ -45,11 +46,11 @@ function CaseCard({ f }: { f: ForumEvidence }) {
     <div className={"case " + f.source} id={f.id}>
       <div className="case-head">
         <span className="pill forum">{s.name}</span>
-        {f.source !== "youtube" && <span className="meta">{f.resolved ? "✓ solved" : "unsolved"}{f.score ? ` · ▲${f.score}` : ""}</span>}
+        {f.source !== "youtube" && <span className="meta">{f.resolved ? "Solved" : "Unsolved"}{f.score ? ` · ${f.score} upvotes` : ""}</span>}
       </div>
       {f.title && <b className="case-title">{f.title}</b>}
       <q>{f.excerpt}</q>
-      {f.url && <a className="link" href={f.url} target="_blank" rel="noopener noreferrer">{s.action} ↗</a>}
+      {f.url && <a className="link" href={f.url} target="_blank" rel="noopener noreferrer">{s.action} <Icon name="external" size={12} /></a>}
     </div>
   );
 }

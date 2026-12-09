@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { deleteAppliance, listAppliances, saveAppliance } from "../api/client";
 import type { Appliance, Category } from "../api/types";
+import Icon, { categoryIcon } from "./Icon";
 
 const EMPTY = { category: "", brand: "", model: "", nickname: "", notes: "" };
 
@@ -25,7 +26,7 @@ export default function MemoryView({ categories, onChange }: { categories: Categ
     <section className="card wide">
       <div className="view-head">
         <h2>My appliances (memory)</h2>
-        {!open && <button className="btn small" onClick={() => { setForm(EMPTY); setOpen(true); }}>+ Add appliance</button>}
+        {!open && <button className="btn small" onClick={() => { setForm(EMPTY); setOpen(true); }}><Icon name="plus" size={14} /> Add appliance</button>}
       </div>
       <p className="meta">HomeFix remembers your appliances so you don't have to repeat the brand and model.
         When you pick a category, it tells the assistant which one you own. Appliances are also learned automatically from answers.</p>
@@ -38,7 +39,7 @@ export default function MemoryView({ categories, onChange }: { categories: Categ
               <label htmlFor="m-cat">Category</label>
               <select id="m-cat" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} required>
                 <option value="">Choose…</option>
-                {categories.map((c) => <option key={c.id} value={c.id}>{c.icon} {c.label}</option>)}
+                {categories.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
               </select>
             </div>
             <div>
@@ -70,7 +71,7 @@ export default function MemoryView({ categories, onChange }: { categories: Categ
         <ul className="history">
           {apps.map((a) => (
             <li key={a.id}>
-              <span className="tile-icon" aria-hidden="true">{cat(a.category)?.icon ?? "🔧"}</span>
+              <span className="list-icon"><Icon name={categoryIcon(a.category)} size={22} /></span>
               <div className="h-main">
                 <div className="meta">{cat(a.category)?.label ?? a.category}{a.nickname ? ` · ${a.nickname}` : ""}{a.learned ? " · learned from a diagnosis" : ""}</div>
                 <b>{[a.brand, a.model].filter(Boolean).join(" ") || "Unknown model"}</b>

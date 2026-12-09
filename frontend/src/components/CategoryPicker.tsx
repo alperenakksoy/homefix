@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Category, Manual } from "../api/types";
 import UploadForm from "./UploadForm";
+import Icon, { categoryIcon } from "./Icon";
 
 interface Props {
   categories: Category[];
@@ -22,13 +23,13 @@ export default function CategoryPicker({ categories, selected, onSelect, onCreat
 
   return (
     <section className="card">
-      <h2>1 · What needs fixing?</h2>
+      <h2><span className="step-n">1</span>What needs fixing?</h2>
       <div className="tiles" role="radiogroup" aria-label="Appliance category">
         {builtin.map((c) => (
           <button key={c.id} type="button" role="radio" aria-checked={selected === c.id}
                   className={"tile" + (selected === c.id ? " on" : "")}
                   onClick={() => { onSelect(selected === c.id ? null : c.id); setOthersOpen(false); setCreating(false); }}>
-            <span className="tile-icon" aria-hidden="true">{c.icon}</span>
+            <span className="tile-icon"><Icon name={categoryIcon(c.id)} size={28} /></span>
             <span>{c.label}</span>
             <small>{c.manuals ? `${c.manuals} manual${c.manuals > 1 ? "s" : ""}` : "no manuals yet"}</small>
           </button>
@@ -36,7 +37,7 @@ export default function CategoryPicker({ categories, selected, onSelect, onCreat
         <button type="button" role="radio" aria-checked={showOthers} key={OTHERS}
                 className={"tile" + (showOthers ? " on" : "")}
                 onClick={() => { setOthersOpen(!showOthers); if (showOthers) onSelect(null); }}>
-          <span className="tile-icon" aria-hidden="true">➕</span>
+          <span className="tile-icon"><Icon name="plus" size={28} /></span>
           <span>Others</span>
           <small>{custom.length ? `${custom.length} custom` : "add your own"}</small>
         </button>
@@ -51,7 +52,7 @@ export default function CategoryPicker({ categories, selected, onSelect, onCreat
                 {custom.map((c) => (
                   <button key={c.id} type="button" className={"chip" + (selected === c.id ? " on" : "")}
                           onClick={() => { onSelect(c.id); setCreating(false); }}>
-                    {c.icon} {c.label} <span className="muted">· {c.manuals}</span>
+                    <Icon name="wrench" size={14} /> {c.label} <span className="muted">· {c.manuals}</span>
                   </button>
                 ))}
               </div>
@@ -62,7 +63,7 @@ export default function CategoryPicker({ categories, selected, onSelect, onCreat
                         onDone={(m) => { setCreating(false); onCreated(m); }} />
           ) : (
             <button type="button" className="link" onClick={() => setCreating(true)}>
-              + Create a category (upload your own manual)
+              <Icon name="plus" size={14} /> Create a category from your own manual
             </button>
           )}
         </div>

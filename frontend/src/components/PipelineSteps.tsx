@@ -1,4 +1,5 @@
 import type { TraceStep } from "../api/types";
+import Icon from "./Icon";
 
 // While running we don't have the trace yet (it arrives with the result), so show friendly titles.
 const PLACEHOLDER = ["Understanding your problem", "Searching your manual", "Checking community fixes", "Writing your step-by-step fix"];
@@ -33,7 +34,7 @@ export default function PipelineSteps({ running, doneUpTo, trace }: Props) {
             const state = i < doneUpTo ? "done" : i === doneUpTo ? "run" : "";
             return (
               <li key={title} className={state}>
-                <span className="dot">{state === "done" ? "✓" : ""}</span>
+                <span className="dot">{state === "done" ? <Icon name="check" size={12} /> : null}</span>
                 <div><b>{title}</b></div>
               </li>
             );
@@ -49,7 +50,7 @@ export default function PipelineSteps({ running, doneUpTo, trace }: Props) {
       <ul className="steps">
         {trace!.map((s, i) => (
           <li key={i} className="done">
-            <span className="dot">✓</span>
+            <span className="dot"><Icon name="check" size={12} /></span>
             <div><b>{s.title}</b>{s.detail && <small>{s.detail}</small>}</div>
           </li>
         ))}

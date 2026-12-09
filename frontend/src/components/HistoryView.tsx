@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { deleteHistory, getHistory, listHistory } from "../api/client";
 import type { Category, HistoryEntry, HistoryItem } from "../api/types";
+import Icon, { categoryIcon } from "./Icon";
 
 interface Props {
   categories: Category[];
@@ -24,7 +25,6 @@ export default function HistoryView({ categories, onOpen, onFollowUp }: Props) {
   const load = () => listHistory().then(setItems).catch((e) => setError(String(e.message ?? e)));
   useEffect(() => { load(); }, []);
 
-  const icon = (c?: string | null) => categories.find((x) => x.id === c)?.icon ?? "🔧";
   const shown = (items ?? []).filter((h) => !filter || (h.question + " " + h.diagnosis).toLowerCase().includes(filter.toLowerCase()));
 
   async function open(id: string, follow: boolean) {
@@ -51,9 +51,9 @@ export default function HistoryView({ categories, onOpen, onFollowUp }: Props) {
         <ul className="history">
           {shown.map((h) => (
             <li key={h.id}>
-              <span className="tile-icon" aria-hidden="true">{icon(h.category)}</span>
+              <span className="list-icon"><Icon name={categoryIcon(h.category)} size={22} /></span>
               <div className="h-main">
-                <div className="meta">{when(h.created_at)}{h.had_photo ? " · 📷 photo" : ""}{h.follow_up_of ? " · ↪ follow-up" : ""}</div>
+                <div className="meta">{when(h.created_at)}{h.had_photo ? " · with photo" : ""}{h.follow_up_of ? " · follow-up" : ""}</div>
                 <b>{h.question}</b>
                 <div className="h-diag">{h.diagnosis}</div>
               </div>

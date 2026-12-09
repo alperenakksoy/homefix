@@ -13,6 +13,8 @@ export default defineConfig(({ mode }) => {
     server: {
       proxy: {
         // Categories + manuals (list/upload) live in the Python API, not n8n.
+        // RAG stages + index stats (the "How it works" page calls them one by one)
+        "/rag": { target: "http://localhost:8000" },
         "/api/categories": { target: "http://localhost:8000", rewrite: (p) => p.replace(/^\/api/, "") },
         "/api/manuals": { target: "http://localhost:8000", rewrite: (p) => p.replace(/^\/api/, "") },
         "/api/history": { target: "http://localhost:8000", rewrite: (p) => p.replace(/^\/api/, "") },

@@ -234,6 +234,7 @@ def build_context(q: Query, manual: List[dict], forum: List[dict], budget: int =
         "context": context,
         "prompt": prompt,
         "tokens": {"context": used, "prompt": count_tokens(prompt), "naive_top5_chunks": naive_tokens,
+                   "retrieved": sum(count_tokens(doc_text(c, 10_000)) for c in manual + forum),
                    "saved_pct": round(100 * (1 - used / naive_tokens)) if naive_tokens else 0},
         "enough_evidence": bool(sources) and (has_manual or any(s.get("relevance", 0) >= 0.3 for s in sources)),
         "has_manual": has_manual,

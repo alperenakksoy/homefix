@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { DiagnoseResponse } from "../api/types";
+import Icon from "./Icon";
 
 /** "manual:<manual_id>:p31" (or "manual:p31") -> "Manual p.31" ; "forum:r1" -> "Community #r1" */
 function citeLabel(id: string): { label: string; forum: boolean } {
@@ -38,14 +39,14 @@ export default function DiagnosisCard({ result }: { result: DiagnoseResponse }) 
   return (
     <section className="card">
       <h2>Diagnosis</h2>
-      {result.safety_note && <div className="safety" role="note"><b>⚠ Safety first</b> {result.safety_note}</div>}
+      {result.safety_note && <div className="safety" role="note"><Icon name="warning" size={18} /><div><b>Safety first</b> {result.safety_note}</div></div>}
       <div className="summary">
         <h3>{result.diagnosis}</h3>
       </div>
       <div className="summary">
         <span className={"pill " + conf.cls} title={`${Math.round(result.confidence * 100)}%`}>{conf.text}</span>
-        {result.manual_evidence.length > 0 && <span className="pill ok">{result.manual_evidence.length} manual pages</span>}
-        {result.forum_evidence.length > 0 && <span className="pill forum">{result.forum_evidence.length} community fixes</span>}
+        {result.manual_evidence.length > 0 && <span className="pill ok">{result.manual_evidence.length} manual page{result.manual_evidence.length > 1 ? "s" : ""}</span>}
+        {result.forum_evidence.length > 0 && <span className="pill forum">{result.forum_evidence.length} community fix{result.forum_evidence.length > 1 ? "es" : ""}</span>}
       </div>
       {found && <div className="meta">We understood: <b>{found}</b></div>}
 
