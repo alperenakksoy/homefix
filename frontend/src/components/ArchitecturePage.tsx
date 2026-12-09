@@ -4,9 +4,13 @@
  * It does not run anything itself: it LISTENS to GET /rag/events (Server-Sent Events). Every RAG stage
  * the n8n workflow calls publishes its output there, so a question asked in the app (or below) is drawn
  * here stage by stage, as it happens. Language-model time = time between "compress" and "answer".
+ *
+ * Several people can ask at once: every event carries the run id and the asking browser's live id, the page
+ * keeps the recent runs apart, and by default follows this browser's own questions ("Mine"), never jumping
+ * to someone else's question halfway through yours.
  */
 import { useEffect, useMemo, useState } from "react";
-import { listCategories } from "../api/client";
+import { listCategories, liveId } from "../api/client";
 import { ragStats } from "../api/rag";
 import type { Candidate, IndexStats, RagState } from "../api/rag";
 import type { Category, DiagnoseResponse } from "../api/types";
@@ -14,19 +18,27 @@ import Icon from "./Icon";
 
 /* ------------------------------------------------------------------ events */
 type EvStage = "image" | "understand" | "retrieve" | "rerank" | "compress" | "answer";
-interface RunEvent { run_id: string; stage: EvStage; t: number; ms: number | null; data: any; replay?: boolean }
+interface RunEvent { run_id: string; stage: EvStage; t: number; ms: number | null; client: string | null; data: any; replay?: boolean }
 interface ImageResult { manual_id: string; brand?: string; model?: string; page_no: number; similarity: number; page_image_url: string }
 interface AnswerData { response: DiagnoseResponse; llm_text: string | null; llm_error: string | null; llm_skipped: boolean }
-interface Run { id: string; events: Partial<Record<EvStage, RunEvent>>; replay: boolean }
+interface Run { id: string; client: string | null; started: number; events: Partial<Record<EvStage, RunEvent>>; replay: boolean }
+type Runs = Record<string, Run>;
+const MAX_RUNS = 10;
+const photoKey = (client: string | null) => `photo-${client || "anon"}`;
 
-function applyEvent(run: Run | null, ev: RunEvent): Run {
-  if (ev.stage === "image") return { id: "photo", events: { image: ev }, replay: !!ev.replay };
+/** Same bookkeeping as the server (src/homefix/events.py): runs kept apart by run id. */
+function reduceRuns(runs: Runs, ev: RunEvent): Runs {
+  const next = { ...runs };
+  const fresh = (id: string): Run => ({ id, client: ev.client, started: ev.t, events: {}, replay: !!ev.replay });
   if (ev.stage === "understand") {
-    if (run && run.id === "photo" && !run.events.understand) return { ...run, id: ev.run_id, events: { ...run.events, understand: ev } };
-    return { id: ev.run_id, events: { understand: ev }, replay: !!ev.replay };
+    const pending = next[photoKey(ev.client)];                  // this browser's photo search, just before
+    delete next[photoKey(ev.client)];
+    next[ev.run_id] = pending && ev.t - pending.started < 180 ? { ...pending, id: ev.run_id } : fresh(ev.run_id);
   }
-  if (!run || run.id !== ev.run_id) return run ?? { id: ev.run_id, events: { [ev.stage]: ev }, replay: !!ev.replay };
-  return { ...run, events: { ...run.events, [ev.stage]: ev } };
+  const run = next[ev.run_id] ?? fresh(ev.run_id);
+  next[ev.run_id] = { ...run, events: { ...run.events, [ev.stage]: ev }, replay: run.replay && !!ev.replay };
+  const keep = Object.values(next).sort((a, b) => b.started - a.started).slice(0, MAX_RUNS);
+  return Object.fromEntries(keep.map((r) => [r.id, r]));
 }
 
 /* ------------------------------------------------------------------ nodes */
@@ -46,6 +58,10 @@ const NODES: { id: NodeId; title: string; icon: string; kind: Kind; blurb: strin
   { id: "answer", title: "Answer", icon: "answer", kind: "io", blurb: "What the app shows: diagnosis, cited steps, evidence." },
 ];
 
+function ago(t: number): string {
+  const s = Math.max(0, Math.round(Date.now() / 1000 - t));
+  return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+}
 const fmt = (n?: number | null) => (n ?? 0).toLocaleString("en-US");
 const secs = (ms?: number | null) => (ms == null ? "" : ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`);
 function label(c: { source?: string; brand?: string; model?: string; manual_id?: string; page_no?: number; title?: string }) {
@@ -97,7 +113,9 @@ function derive(run: Run | null) {
 export default function ArchitecturePage() {
   const [stats, setStats] = useState<IndexStats | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [run, setRun] = useState<Run | null>(null);
+  const [runs, setRuns] = useState<Runs>({});
+  const [mode, setMode] = useState<"mine" | "all">("mine");
+  const [pinned, setPinned] = useState<string | null>(null);   // a run the user clicked: stop following
   const [conn, setConn] = useState<"connecting" | "live" | "down">("connecting");
   const [focus, setFocus] = useState<NodeId>("understand");
   const [follow, setFollow] = useState(true);
@@ -116,8 +134,7 @@ export default function ArchitecturePage() {
     const onEvent = (ev: RunEvent) => {
       gotData = true;
       last = Math.max(last, ev.t);
-      setRun((r) => applyEvent(r, ev));
-      if (ev.stage === "understand" && !ev.replay) setFollow(true);
+      setRuns((r) => reduceRuns(r, ev));
     };
     const es = new EventSource("/rag/events");
     es.onopen = () => setConn("live");
@@ -143,6 +160,15 @@ export default function ArchitecturePage() {
     return () => { stopped = true; es.close(); clearTimeout(probe); if (poll) clearTimeout(poll); };
   }, []);
 
+  const me = useMemo(() => liveId(), []);
+  const ordered = useMemo(() => Object.values(runs).filter((r) => r.events.understand || r.events.image)
+                                      .sort((a, b) => b.started - a.started), [runs]);
+  const mine = ordered.filter((r) => r.client === me);
+  // Which run to show: the one the user clicked, else the newest of mine (or of everyone).
+  const shown = (pinned && runs[pinned]) || (mode === "mine" ? mine[0] ?? ordered[0] : ordered[0]) || null;
+  const run = shown;
+  const runId = run?.id;
+  useEffect(() => { setFollow(true); }, [runId]);           // a new run to show: follow its stages again
   const d = useMemo(() => derive(run), [run]);
 
   // Follow the action: focus the stage that is running (or just finished).
@@ -160,7 +186,9 @@ export default function ArchitecturePage() {
     try {
       const form = new FormData();
       form.append("text", text);
+      form.append("client_id", me);
       if (cat) form.append("appliance_type", cat);
+      setPinned(null);
       const r = await fetch("/api/diagnose", { method: "POST", body: form });
       if (!r.ok) throw new Error(`n8n answered HTTP ${r.status}. Is workflow 04 active?`);
       await r.json();
@@ -205,11 +233,41 @@ export default function ArchitecturePage() {
           </div>
         </section>
 
+        {ordered.length > 0 && (
+          <section className="runs-bar">
+            <div className="runs-head">
+              <b>Recent questions</b>
+              <nav className="segmented small" aria-label="Follow">
+                <button className={mode === "mine" ? "on" : ""} onClick={() => { setMode("mine"); setPinned(null); }}>Mine</button>
+                <button className={mode === "all" ? "on" : ""} onClick={() => { setMode("all"); setPinned(null); }}>Everyone</button>
+              </nav>
+              {pinned && <button className="link" onClick={() => setPinned(null)}>Follow the newest again</button>}
+            </div>
+            <div className="runs">
+              {(mode === "mine" && mine.length ? mine : ordered).map((r) => {
+                const rd = derive(r);
+                const stage = NODES.find((n) => rd.st[n.id] === "run");
+                const q = (r.events.understand?.data as RagState | undefined)?.query.question ?? "Reading the photo…";
+                return (
+                  <button key={r.id} className={"run-chip" + (r.id === run?.id ? " on" : "") + (stage ? " active" : "")}
+                          onClick={() => setPinned(r.id)}>
+                    <span className="who">{r.client === me ? "You" : "Someone else"}</span>
+                    <span className="rq">{q}</span>
+                    <span className="rs">{stage ? <><span className="spinner" /> {stage.title}</>
+                      : rd.ans ? `${Math.round(rd.ans.response.confidence * 100)}% · ${ago(r.started)}` : rd.gas ? "safety answer" : ago(r.started)}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {mode === "mine" && !mine.length && <p className="meta">You haven't asked anything yet: showing everyone's questions.</p>}
+          </section>
+        )}
+
         {/* ------------------------------ the diagram ------------------------------ */}
         <section className="canvas-card">
           <div className="canvas-head">
             <div>
-              <p className="eyebrow">{run ? (run.replay ? "Last question" : "Live") : "Waiting"}</p>
+              <p className="eyebrow">{run ? `${run.client === me ? "Your question" : "Someone else's question"} · ${run.replay ? "earlier" : "live"}` : "Waiting"}</p>
               <h2 className="q-title">{question || "Ask a question in the app to see it flow through here."}</h2>
             </div>
             {d.llmMs != null && <span className="chip-static">language model: {secs(d.llmMs)}</span>}

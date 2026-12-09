@@ -29,6 +29,8 @@ from pathlib import Path
 from typing import List, Optional
 
 MARKET = os.environ.get("IKEA_MARKET", "de/en")          # country/language of ikea.com
+# Some products are only sold in some countries: if MARKET has no page, try these (English) sites too.
+FALLBACK_MARKETS = [m for m in ("gb/en", "us/en", "nl/en", "se/en") if m != MARKET]
 UA = "HomeFix/0.1 (university student project; fetches one product page and its assembly PDF on request)"
 MAX_PDF_BYTES = 40 * 1024 * 1024
 SAFETY_TEXT_CHARS = 800      # pages with this much text are the multilingual warning pages, not steps
@@ -70,19 +72,93 @@ def _meta(page: str, prop: str) -> Optional[str]:
     return html.unescape(m.group(1)) if m else None
 
 
-def fetch_product(article: str) -> dict:
-    url = f"https://www.ikea.com/{MARKET}/p/{article}/"
+DOC_HEADERS = {"assembly": "Assembly instructions", "customerDisassembly": "Disassembly instructions",
+               "manual": "Advice and care", "other": "Other documents", "declaration": "Declaration of conformity"}
+TEXT_DOC_GROUPS = ("manual", "other")         # text documents: indexed for the Diagnose chat
+
+
+def _json_after(page: str, key: str):
+    """The JSON value that follows "key": in the page's embedded product data (or None)."""
+    i = page.find(f'"{key}":')
+    if i < 0:
+        return None
     try:
-        body, final, _ = _get(url)
-    except urllib.error.HTTPError as e:
-        raise IkeaError(f"IKEA has no product {display(article)} in this country (HTTP {e.code}).") from e
+        return json.JSONDecoder().raw_decode(page, i + len(key) + 3)[0]
+    except ValueError:
+        return None
+
+
+def _props(page: str, key: str) -> dict:
+    v = _json_after(page, key)
+    return (v or {}).get("contentProps") or {} if isinstance(v, dict) else {}
+
+
+def fetch_product(article: str) -> dict:
+    """Everything the official product page says that helps after purchase: documents (assembly,
+    disassembly, care ...), good-to-know notes, materials, care, safety, packaging."""
+    body = final = None
+    for market in [MARKET] + FALLBACK_MARKETS:
+        try:
+            body, final, _ = _get(f"https://www.ikea.com/{market}/p/{article}/")
+            break
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise IkeaError(f"ikea.com answered HTTP {e.code} for {display(article)}. Try again later.") from e
+            time.sleep(0.3)
+    if body is None:
+        checked = ", ".join(m.split("/")[0].upper() for m in [MARKET] + FALLBACK_MARKETS)
+        raise IkeaError(f"No IKEA product page for {display(article)} (checked {checked}). It may be discontinued "
+                        f"(IKEA removes those pages), or the number may belong to a single part. Check the label for the "
+                        f"8-digit number next to the product name, or paste the product's link from ikea.com.")
     page = body.decode("utf-8", "replace")
-    title = (_meta(page, "title") or "").replace(" - IKEA Germany", "").strip()
-    title = re.sub(r"\s+-\s+IKEA.*$", "", title)
-    pdfs = list(dict.fromkeys(re.findall(r'https://www\.ikea\.com/[a-z]{2}/[a-z]{2}/assembly_instructions/[^"\'\s<>]+?\.pdf', page)))
+    title = re.sub(r"\s+-\s+IKEA.*$", "", (_meta(page, "title") or "").strip())
+
+    documents = []
+    for group, g in (_props(page, "assemblyAndDocuments").get("attachments") or {}).items():
+        for a in (g or {}).get("attachments") or []:
+            if str(a.get("url", "")).lower().endswith(".pdf"):
+                documents.append({"group": group, "header": g.get("header") or DOC_HEADERS.get(group, group),
+                                  "label": a.get("label") or "", "url": a["url"]})
+    if not any(d["group"] == "assembly" for d in documents):          # older page layout: plain links
+        for u in dict.fromkeys(re.findall(r'https://www\.ikea\.com/[a-z]{2}/[a-z]{2}/assembly_instructions/[^"\'\s<>]+?\.pdf', page)):
+            documents.append({"group": "assembly", "header": DOC_HEADERS["assembly"], "label": "", "url": u})
+
+    videos = [v["url"] if isinstance(v, dict) else v for v in _props(page, "assemblyAndDocuments").get("assemblyVideos") or []
+              if (isinstance(v, dict) and str(v.get("url", "")).startswith("http")) or (isinstance(v, str) and v.startswith("http"))]
+    good = [{"name": g.get("name") or "", "text": g.get("text")} for g in _props(page, "goodToKnow").get("goodToKnow") or []
+            if g.get("text") and not str(g.get("name", "")).startswith("Other information")]
+    mc = _props(page, "materialsAndCare")
+    materials = [{"part": str(m.get("part", "")).rstrip(":").strip(), "material": m.get("material")}
+                 for grp in mc.get("materials") or [] for m in grp.get("materials") or [] if m.get("material")]
+    care = [x for c in mc.get("careInstructions") or [] for x in c.get("texts") or []]
+    safety = [x.get("text") for x in _props(page, "safetyAndCompliance").get("safetyAndCompliance") or [] if x.get("text")]
+    pk = _json_after(page, "packaging") or {}
+    packages = [{"name": q.get("name"), "type": q.get("typeName"), "quantity": (q.get("quantity") or {}).get("value", 1),
+                 "measurements": {m.get("type"): m.get("text") for grp in q.get("measurementGroups") or []
+                                  for m in grp.get("measurements") or []}}
+                for q in (pk.get("packages") or [] if isinstance(pk, dict) else [])]
     return {"article": article, "article_display": display(article), "title": title or display(article),
-            "image": _meta(page, "image"), "url": _meta(page, "url") or final, "pdfs": pdfs,
-            "description": (_meta(page, "description") or "")[:240]}
+            "image": _meta(page, "image"), "url": _meta(page, "url") or final,
+            "description": (_meta(page, "description") or "")[:240],
+            "documents": documents, "pdfs": [d["url"] for d in documents if d["group"] == "assembly"],
+            "videos": videos, "good_to_know": good, "materials": materials, "care": care, "safety": safety,
+            "packages": packages}
+
+
+def facts_text(p: dict) -> str:
+    """The product page's useful facts as plain sentences (indexed so the chat can cite them)."""
+    out = [f"{p['title']}, IKEA article number {p['article_display']}."]
+    out += [f"{g['name']}: {g['text']}" if g["name"] else g["text"] for g in p.get("good_to_know") or []]
+    if p.get("care"):
+        out.append("Care: " + " ".join(p["care"]))
+    if p.get("materials"):
+        out.append("Materials: " + "; ".join(f"{m['part']} {m['material']}".strip() for m in p["materials"]) + ".")
+    out += [f"Safety: {x}" for x in p.get("safety") or []]
+    if p.get("packages"):
+        out.append("Packaging: " + "; ".join(
+            f"{q['quantity']} x {q['name']} {q.get('type') or ''}".strip() + " (" +
+            ", ".join(f"{k} {v}" for k, v in q["measurements"].items()) + ")" for q in p["packages"]) + ".")
+    return "\n".join(out)
 
 
 def ink(png: Path) -> float:
@@ -100,41 +176,66 @@ def _dir(s, article: str) -> Path:
     return s.data_dir / "ikea" / article.lower()
 
 
+MANUAL_VERSION = 2           # 2 = all documents + product facts; older caches are fetched again
+
+
 def cached(s, article: str) -> Optional[dict]:
     f = _dir(s, article) / "manual.json"
     if not f.exists():
         return None
     m = json.loads(f.read_text())
+    if m.get("version", 1) < MANUAL_VERSION:
+        return None
     changed = False
     for p in m["pages"]:
-        if "ink" not in p:                                  # cached before blank-page detection
-            p["ink"] = round(ink(s.data_dir / "pages" / m["id"] / f"page_{p['n']:04d}.png"), 4)
-            changed = True
         if p["kind"] in ("step", "blank"):                  # re-derive with the current threshold
             kind = "blank" if p["ink"] < BLANK_INK else "step"
             changed |= kind != p["kind"]
             p["kind"] = kind
     if changed:
-        m["step_pages"] = sum(p["kind"] == "step" for p in m["pages"])
+        m["step_pages"] = sum(p["kind"] == "step" and p.get("set", "assembly") == "assembly" for p in m["pages"])
         f.write_text(json.dumps(m, indent=1))
     return m
+
+
+SUMMARY_KEYS = ("id", "article", "article_display", "title", "image", "url", "step_pages")
+
+
+def summary(m: dict) -> dict:
+    return {k: m.get(k) for k in SUMMARY_KEYS}
 
 
 def list_cached(s) -> List[dict]:
     out = []
     for f in sorted((s.data_dir / "ikea").glob("*/manual.json"), key=lambda p: -p.stat().st_mtime):
-        m = json.loads(f.read_text())
-        out.append({k: m[k] for k in ("id", "article", "article_display", "title", "image", "url", "step_pages")})
+        out.append(summary(json.loads(f.read_text())))
     return out
 
 
+def _download(url: str, dest: Path) -> Path:
+    data, _, _ = _get(url, MAX_PDF_BYTES)
+    if not data.startswith(b"%PDF-"):
+        raise IkeaError("IKEA returned something that is not a PDF.")
+    dest.write_bytes(data)
+    time.sleep(0.5)                                          # polite between files
+    return dest
+
+
 def ensure_manual(client, s, article: str, dpi: int = 110) -> dict:
-    """Product page -> PDFs -> page PNGs -> CLIP vectors. Cached after the first time."""
+    """Everything for one article number, fetched once and cached:
+       assembly (+ disassembly) PDFs -> page images -> CLIP (the step viewer, "Where am I?")
+       care/other PDFs + the page's facts -> text chunks (the Diagnose chat can answer and cite them)."""
     hit = cached(s, article)
     if hit:
         return hit
     import fitz
     from homefix import vision
+    from homefix.ingestion.chunker import pack_sentences
+    from homefix.ingestion.embedders import build_text_embedder
+    from homefix.ingestion.pipeline import ingest_pdf
+    from homefix.schemas import ManualChunk, ManualMeta
+    from homefix.vectorstore.collections import ensure_collections
+    from homefix.vectorstore.store import upsert_chunks
 
     product = fetch_product(article)
     if not product["pdfs"]:
@@ -146,33 +247,53 @@ def ensure_manual(client, s, article: str, dpi: int = 110) -> dict:
     out_dir = s.data_dir / "pages" / mid
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    # 1) drawings: assembly, then IKEA's own disassembly instructions if there are any
     pages, n = [], 0
-    for i, url in enumerate(product["pdfs"][:4]):
-        data, _, ctype = _get(url, MAX_PDF_BYTES)
-        if not data.startswith(b"%PDF-"):
-            raise IkeaError("IKEA returned something that is not a PDF.")
-        pdf = d / f"instructions_{i + 1}.pdf"
-        pdf.write_bytes(data)
-        with fitz.open(pdf) as doc:
-            for j, pg in enumerate(doc):
-                n += 1
-                png = out_dir / f"page_{n:04d}.png"
-                pg.get_pixmap(dpi=dpi).save(png)
-                chars = len(pg.get_text().strip())
-                dark = round(ink(png), 4)
-                kind = ("cover" if j == 0 else "safety" if chars >= SAFETY_TEXT_CHARS
-                        else "blank" if dark < BLANK_INK else "step")
-                pages.append({"n": n, "pdf": i + 1, "pdf_page": j + 1, "kind": kind, "text_chars": chars, "ink": dark,
-                              "image_url": f"/pages/{mid}/page_{n:04d}.png"})
-        time.sleep(0.5)                                      # polite between PDFs
+    for set_name, group in (("assembly", "assembly"), ("disassembly", "customerDisassembly")):
+        urls = [x["url"] for x in product["documents"] if x["group"] == group][:4]
+        for i, url in enumerate(urls):
+            pdf = _download(url, d / f"{set_name}_{i + 1}.pdf")
+            with fitz.open(pdf) as doc:
+                for j, pg in enumerate(doc):
+                    n += 1
+                    png = out_dir / f"page_{n:04d}.png"
+                    pg.get_pixmap(dpi=dpi).save(png)
+                    chars = len(pg.get_text().strip())
+                    dark = round(ink(png), 4)
+                    kind = ("cover" if j == 0 else "safety" if chars >= SAFETY_TEXT_CHARS
+                            else "blank" if dark < BLANK_INK else "step")
+                    pages.append({"n": n, "set": set_name, "pdf": i + 1, "pdf_page": j + 1, "kind": kind,
+                                  "text_chars": chars, "ink": dark, "image_url": f"/pages/{mid}/page_{n:04d}.png"})
+    vision.index_pages(client, s, mid, "IKEA", product["title"], "furniture",
+                       {p["n"] for p in pages if p["kind"] == "step"})
 
-    step_pages = [p["n"] for p in pages if p["kind"] == "step"]
-    vision.index_pages(client, s, mid, "IKEA", product["title"], "furniture", set(step_pages))
-    manual = {**product, "id": mid, "pages": pages, "step_pages": len(step_pages),
-              "text_chars_on_step_pages": sum(p["text_chars"] for p in pages if p["kind"] == "step"),
-              "fetched_at": int(time.time())}
+    # 2) words: care/other PDFs and the product facts -> the same text index the chat searches
+    ensure_collections(client, s)
+    emb = build_text_embedder(s.text_embedder, s.text_dim)
+    text_chunks = 0
+    for i, doc in enumerate(x for x in product["documents"] if x["group"] in TEXT_DOC_GROUPS):
+        if i >= 3:
+            break
+        pdf = _download(doc["url"], d / f"doc_{i + 1}.pdf")
+        meta = ManualMeta(manual_id=f"{mid}-doc{i + 1}", brand="IKEA", model=f"{product['title'].split(',')[0]} {doc['header'].lower()}",
+                          appliance_type="furniture", source_file=pdf.name)
+        try:
+            text_chunks += ingest_pdf(pdf, meta, client, s, emb)["chunks"]
+        except Exception:                                    # a scanned/odd PDF must not block the rest
+            pass
+    facts = facts_text(product)
+    chunks = [ManualChunk(manual_id=mid, page_no=1, section_path=["Product information"], kind="paragraph", text=piece)
+              for piece in pack_sentences(facts, s.chunk_tokens, s.chunk_overlap_tokens)]
+    text_chunks += upsert_chunks(client, s, ManualMeta(manual_id=mid, brand="IKEA", model=product["title"].split(",")[0],
+                                                       appliance_type="furniture"), chunks, emb)
+
+    assembly_steps = [p for p in pages if p["kind"] == "step" and p["set"] == "assembly"]
+    manual = {**product, "id": mid, "version": MANUAL_VERSION, "pages": pages, "step_pages": len(assembly_steps),
+              "disassembly_pages": sum(p["kind"] == "step" and p["set"] == "disassembly" for p in pages),
+              "text_chars_on_step_pages": sum(p["text_chars"] for p in assembly_steps),
+              "text_chunks": text_chunks, "fetched_at": int(time.time())}
     (d / "manual.json").write_text(json.dumps(manual, indent=1))
-    return manual
+    return {**manual, "new": True}
 
 
 def match(client, s, article: str, image=None, query: Optional[str] = None, k: int = 3) -> List[dict]:

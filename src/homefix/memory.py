@@ -27,6 +27,11 @@ CREATE TABLE IF NOT EXISTS appliances (
   created_at REAL NOT NULL, last_used REAL
 );
 CREATE INDEX IF NOT EXISTS appliances_user ON appliances(user_id, category);
+CREATE TABLE IF NOT EXISTS furniture (          -- IKEA products a user enrolled (link or article number)
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, article TEXT NOT NULL,
+  title TEXT, image TEXT, room TEXT, nickname TEXT, created_at REAL NOT NULL,
+  UNIQUE(user_id, article)
+);
 """
 
 
@@ -106,6 +111,30 @@ class Store:
     def delete_appliance(self, user_id: str, aid: str) -> int:
         with self._db() as db:
             return db.execute("DELETE FROM appliances WHERE id=? AND user_id=?", (aid, user_id)).rowcount
+
+    # ---------------- furniture (IKEA) ----------------
+    def list_furniture(self, user_id: str) -> list:
+        with self._db() as db:
+            return [dict(r) for r in db.execute("SELECT * FROM furniture WHERE user_id=? ORDER BY created_at DESC",
+                                                (user_id,)).fetchall()]
+
+    def add_furniture(self, user_id: str, article: str, title: str, image: Optional[str],
+                      room: str = "", nickname: str = "") -> str:
+        """Enrol a product (enrolling it again just updates room/nickname)."""
+        with self._db() as db:
+            row = db.execute("SELECT id FROM furniture WHERE user_id=? AND article=?", (user_id, article)).fetchone()
+            if row:
+                db.execute("UPDATE furniture SET room=?, nickname=?, title=?, image=? WHERE id=?",
+                           (room[:40], nickname[:40], title, image, row["id"]))
+                return row["id"]
+            fid = uuid.uuid4().hex[:12]
+            db.execute("INSERT INTO furniture VALUES (?,?,?,?,?,?,?,?)",
+                       (fid, user_id, article, title, image, room[:40], nickname[:40], time.time()))
+            return fid
+
+    def delete_furniture(self, user_id: str, fid: str) -> int:
+        with self._db() as db:
+            return db.execute("DELETE FROM furniture WHERE id=? AND user_id=?", (fid, user_id)).rowcount
 
     def _learn(self, user_id: str, category: Optional[str], extracted: dict) -> None:
         """Remember an appliance the assistant identified (brand/model), once per category+brand."""

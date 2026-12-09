@@ -131,7 +131,10 @@ def hybrid_search(client: QdrantClient, s: Settings, q: Query, source: str = "ma
         runs = {lane: run(lane, must) for lane in lanes}
         fused = fuse(runs)
         lane_counts = {lane: len(r) for lane, r in runs.items()}
-        if runs.get("code") or len(fused) >= min_hits:
+        # Enough hits, an exact error-code hit, or the category the user chose has SOME hits: stop.
+        # (A small category, e.g. one enrolled IKEA product, must not be widened to every appliance.)
+        app_only = bool(q.appliance_type) and level_name == q.appliance_type
+        if runs.get("code") or len(fused) >= min_hits or (app_only and fused):
             break
     unique = dedupe(fused)
     cands = unique[:k]

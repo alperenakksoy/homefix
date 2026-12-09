@@ -68,6 +68,7 @@ export async function diagnose(req: DiagnoseRequest, onStep: (i: number) => void
   if (req.category) form.append("appliance_type", req.category);
   if (req.memory) form.append("memory", req.memory);
   if (req.follow_up) form.append("follow_up", req.follow_up);
+  form.append("client_id", liveId());   // lets the live architecture page follow this browser's questions
   if (req.image) form.append("image", await shrinkImage(req.image), "photo.jpg");
   // The real backend answers in one go, so advance the progress steps on a timer
   // (stopping before the last one) until the answer arrives.
@@ -87,9 +88,26 @@ export async function diagnose(req: DiagnoseRequest, onStep: (i: number) => void
 // History + memory. No accounts: one anonymous id per browser (localStorage).
 // In mock mode they are kept in localStorage only.
 // --------------------------------------------------------------------------- //
+/** crypto.randomUUID needs https/localhost; teammates on plain http (LAN IP) get getRandomValues. */
+function randomHex(n: number): string {
+  if (crypto.randomUUID) return crypto.randomUUID().replace(/-/g, "").slice(0, n);
+  return Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => (b % 16).toString(16)).join("");
+}
+
+/**
+ * A second anonymous id, ONLY for the live architecture page. It is broadcast to every viewer
+ * (so pages can tell "your" questions from others'), so it must not be the userId, which unlocks
+ * this browser's history and saved appliances.
+ */
+export function liveId(): string {
+  let id = localStorage.getItem("homefix_live");
+  if (!id) { id = "l_" + randomHex(16); localStorage.setItem("homefix_live", id); }
+  return id;
+}
+
 export function userId(): string {
   let id = localStorage.getItem("homefix_user");
-  if (!id) { id = "u_" + crypto.randomUUID().replace(/-/g, "").slice(0, 20); localStorage.setItem("homefix_user", id); }
+  if (!id) { id = "u_" + randomHex(20); localStorage.setItem("homefix_user", id); }
   return id;
 }
 const q = () => `user_id=${encodeURIComponent(userId())}`;

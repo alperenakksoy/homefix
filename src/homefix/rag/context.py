@@ -106,7 +106,10 @@ def _select_sentences(q_text: str, cands: List[dict], method: str) -> Dict[int, 
         sents = split_sentences(c.get("text") or "")
         sents_of[i] = sents
         jobs += [(i, j, s) for j, s in enumerate(sents)]
-    scores = relevance_scores(q_text, [s for _, _, s in jobs], method) if jobs else []
+    # Score each sentence WITH its context (manual + section). Alone, "Wipe clean with a cloth" scores ~0
+    # for "how do I clean my BILLY": the cross-encoder can't see the sentence is about BILLY.
+    ctx = {i: f"{' '.join(filter(None, [c.get('brand'), c.get('model')]))} · {_section(c)}: " for i, c in enumerate(cands)}
+    scores = relevance_scores(q_text, [ctx[i] + s for i, _, s in jobs], method) if jobs else []
     by_cand: Dict[int, List[tuple]] = {}
     for (i, j, s), sc in zip(jobs, scores):
         by_cand.setdefault(i, []).append((j, sc))

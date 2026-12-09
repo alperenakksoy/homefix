@@ -20,7 +20,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Collect the user's text and (optional) photo from the multipart form.\nconst item = $input.first();\nconst body = item.json.body || {};\nconst text = String(body.text || '');\nconst category = String(body.appliance_type || '').trim();   // chosen on the page (step 1)\nconst memory = String(body.memory || '').slice(0, 400);        // what we remember about the user's appliance\nconst follow_up = String(body.follow_up || '').slice(0, 700);  // summary of an earlier case\nconst bin = item.binary || {};\nconst key = Object.keys(bin).find(k => String(bin[k].mimeType || '').startsWith('image/'));\nlet image_b64 = '', mime = '';\nif (key) {\n  const buf = await this.helpers.getBinaryDataBuffer(0, key);\n  image_b64 = buf.toString('base64');\n  mime = bin[key].mimeType;\n}\nreturn [{ json: { text, category, memory, follow_up, image_b64, mime } }];\n"
+        "jsCode": "// Collect the user's text and (optional) photo from the multipart form.\nconst item = $input.first();\nconst body = item.json.body || {};\nconst text = String(body.text || '');\nconst category = String(body.appliance_type || '').trim();   // chosen on the page (step 1)\nconst memory = String(body.memory || '').slice(0, 400);        // what we remember about the user's appliance\nconst follow_up = String(body.follow_up || '').slice(0, 700);  // summary of an earlier case\nconst client_id = String(body.client_id || '').slice(0, 40);    // anonymous live-view id (architecture page)\nconst bin = item.binary || {};\nconst key = Object.keys(bin).find(k => String(bin[k].mimeType || '').startsWith('image/'));\nlet image_b64 = '', mime = '';\nif (key) {\n  const buf = await this.helpers.getBinaryDataBuffer(0, key);\n  image_b64 = buf.toString('base64');\n  mime = bin[key].mimeType;\n}\nreturn [{ json: { text, category, memory, follow_up, image_b64, mime, client_id } }];\n"
       },
       "name": "Prepare input",
       "type": "n8n-nodes-base.code",
@@ -72,7 +72,7 @@
         "url": "http://host.docker.internal:8000/search_images",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ image_b64: $json.image_b64, appliance_type: $json.category || null, k: 4, include_top_image: true }) }}",
+        "jsonBody": "={{ JSON.stringify({ image_b64: $json.image_b64, appliance_type: $json.category || null, k: 4, include_top_image: true, client_id: $json.client_id || null }) }}",
         "options": {
           "response": {
             "response": {
@@ -126,7 +126,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// One JSON body for stage 1: the user's text + what the photo steps found.\nconst prep = $('Prepare input').first().json;\nlet photo = null, visual_pages = [];\ntry { visual_pages = $('Image retrieval (CLIP)').first().json.results || []; } catch (e) { /* no photo */ }\ntry {\n  const r = $('Read photo (vision LLM)').first().json;\n  if (r.choices) {\n    const c = String((r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '').replace(/<think>[\\s\\S]*?<\\/think>/g, '');\n    try { photo = JSON.parse(c.match(/\\{[\\s\\S]*\\}/)[0]); } catch (e) { photo = { description: c.slice(0, 200) }; }\n  } else if (r.error) {\n    photo = { error: String(r.error.message || JSON.stringify(r.error)).slice(0, 200) };\n  }\n} catch (e) { /* no photo */ }\nvisual_pages = visual_pages.map(v => ({ manual_id: v.manual_id, brand: v.brand, model: v.model, page_no: v.page_no,\n                                        similarity: v.similarity, page_image_url: v.page_image_url }));\nreturn [{ json: { text: prep.text, category: prep.category || null, memory: prep.memory || null,\n                  follow_up: prep.follow_up || null, photo, visual_pages } }];\n"
+        "jsCode": "// One JSON body for stage 1: the user's text + what the photo steps found.\nconst prep = $('Prepare input').first().json;\nlet photo = null, visual_pages = [];\ntry { visual_pages = $('Image retrieval (CLIP)').first().json.results || []; } catch (e) { /* no photo */ }\ntry {\n  const r = $('Read photo (vision LLM)').first().json;\n  if (r.choices) {\n    const c = String((r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '').replace(/<think>[\\s\\S]*?<\\/think>/g, '');\n    try { photo = JSON.parse(c.match(/\\{[\\s\\S]*\\}/)[0]); } catch (e) { photo = { description: c.slice(0, 200) }; }\n  } else if (r.error) {\n    photo = { error: String(r.error.message || JSON.stringify(r.error)).slice(0, 200) };\n  }\n} catch (e) { /* no photo */ }\nvisual_pages = visual_pages.map(v => ({ manual_id: v.manual_id, brand: v.brand, model: v.model, page_no: v.page_no,\n                                        similarity: v.similarity, page_image_url: v.page_image_url }));\nreturn [{ json: { text: prep.text, category: prep.category || null, memory: prep.memory || null,\n                  follow_up: prep.follow_up || null, photo, visual_pages,\n                  client_id: prep.client_id || null } }];\n"
       },
       "name": "Collect input",
       "type": "n8n-nodes-base.code",

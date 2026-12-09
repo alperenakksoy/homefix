@@ -18,3 +18,31 @@ def test_rejects_non_article_text():
     assert parse_article("BILLY bookcase") is None
     assert parse_article("12345") is None
     assert parse_article("0026385012") is None      # too many digits
+
+
+PAGE = ('<meta property="og:title" content="BILLY bookcase, white - IKEA Germany">'
+        '<script>{"goodToKnow":{"contentProps":{"goodToKnow":[{"name":"Included","text":"4 shelves included."},'
+        '{"name":"Other information","text":"IKEA of Sweden AB"}]}},'
+        '"materialsAndCare":{"contentProps":{"materials":[{"materials":[{"part":"Back:","material":"Fibreboard"}]}],'
+        '"careInstructions":[{"texts":["Wipe clean."]}]}},'
+        '"safetyAndCompliance":{"contentProps":{"safetyAndCompliance":[{"name":"Warning","text":"Anchor it."}]}},'
+        '"assemblyAndDocuments":{"contentProps":{"assemblyVideos":[],"attachments":{'
+        '"assembly":{"header":"Assembly instructions","attachments":[{"url":"https://www.ikea.com/de/en/assembly_instructions/b.pdf","label":"BILLY"}]},'
+        '"customerDisassembly":{"header":"Disassembly instructions","attachments":[]},'
+        '"manual":{"header":"Advice and care instructions","attachments":[{"url":"https://www.ikea.com/de/en/manuals/b.pdf"}]}}}},'
+        '"packaging":{"packages":[{"name":"BILLY","typeName":"Bookcase","quantity":{"value":1},'
+        '"measurementGroups":[{"measurements":[{"type":"weight","text":"36.85 kg"}]}]}]}}</script>')
+
+
+def test_product_page_is_read_completely(monkeypatch):
+    from homefix import ikea
+    monkeypatch.setattr(ikea, "_get", lambda url, *a: (PAGE.encode(), url, "text/html"))
+    p = ikea.fetch_product("00263850")
+    assert p["title"] == "BILLY bookcase, white"
+    assert [d["group"] for d in p["documents"]] == ["assembly", "manual"]
+    assert p["pdfs"] == ["https://www.ikea.com/de/en/assembly_instructions/b.pdf"]
+    assert p["good_to_know"] == [{"name": "Included", "text": "4 shelves included."}]   # "Other information" dropped
+    assert p["materials"] == [{"part": "Back", "material": "Fibreboard"}] and p["care"] == ["Wipe clean."]
+    assert p["safety"] == ["Anchor it."] and p["packages"][0]["measurements"]["weight"] == "36.85 kg"
+    facts = ikea.facts_text(p)
+    assert "Care: Wipe clean." in facts and "Safety: Anchor it." in facts and "36.85 kg" in facts

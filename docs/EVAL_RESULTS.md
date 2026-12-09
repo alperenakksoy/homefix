@@ -9,10 +9,10 @@ Eval set: `data/eval/queries.json` (gold pages computed from error-code payloads
 | v2 dense | 53% | 79% | 0.68 | 0.02 |
 | v2 hybrid (RRF) | 84% | 95% | 0.90 | 0.02 |
 | v2 hybrid + code lane | 100% | 100% | 1.00 | 0.02 |
-| v2 full (+ rerank fusion) | 100% | 100% | 1.00 | 0.77 |
+| v2 full (+ rerank fusion) | 100% | 100% | 1.00 | 0.92 |
 
 - Questions: 19 answerable (6 by error code, 13 in plain words) + 4 out of scope.
-- Tokens sent to the LLM (context): median **283**, max 456 (budget 600) vs. median **1194** for top-5 whole chunks → **81% fewer tokens**.
+- Tokens sent to the LLM (context): median **298**, max 456 (budget 600) vs. median **1194** for top-5 whole chunks → **79% fewer tokens**.
 - Compressed context still contains a gold page: **19/19** questions.
 - Out-of-scope questions stopped before the LLM (0 tokens): **4/4**.
 - Best rerank relevance: answerable median 0.99 (min 0.49); out-of-scope max 0.07. MIN_RELEVANCE must sit between these.
@@ -23,23 +23,23 @@ Rank of the first gold page per question (– = not in top 10):
 |---|---|---|---|---|---|---|---|---|
 | c1: My Bosch dishwasher shows E:21-30 alternately | 1 | 1 | 4 | 1 | 1 | 1 | 76 | yes |
 | c2: bosch dishwasher flashes E32 and doesn't fill with water | 1 | 6 | 5 | 9 | 1 | 1 | 456 | yes |
-| c3: Error E:61 on the dishwasher, water is not pumped out | 1 | 1 | 2 | 1 | 1 | 1 | 406 | yes |
+| c3: Error E:61 on the dishwasher, water is not pumped out | 1 | 1 | 2 | 1 | 1 | 1 | 366 | yes |
 | c4: E:92-40 keeps lighting up | 1 | 4 | 1 | 2 | 1 | 1 | 233 | yes |
 | c5: Midea front loader shows E30 and won't start | 1 | 1 | – | 2 | 1 | 1 | 119 | yes |
-| c6: washer gives code E10 while washing | 1 | 1 | 1 | 1 | 1 | 1 | 171 | yes |
-| n1: my washer won't drain, water stays in the tub | 1 | 2 | 1 | 1 | 1 | 1 | 336 | yes |
-| n2: the fridge is too warm, food is not staying cold | 2 | 2 | 2 | 1 | 1 | 1 | 341 | yes |
+| c6: washer gives code E10 while washing | 1 | 1 | 1 | 1 | 1 | 1 | 178 | yes |
+| n1: my washer won't drain, water stays in the tub | 1 | 2 | 1 | 1 | 1 | 1 | 396 | yes |
+| n2: the fridge is too warm, food is not staying cold | 2 | 2 | 2 | 1 | 1 | 1 | 339 | yes |
 | n3: ice maker is not making any ice | – | 2 | 2 | 1 | 1 | 1 | 396 | yes |
-| n4: refrigerator makes loud cracking and knocking noises | 1 | 1 | 1 | 1 | 1 | 1 | 369 | yes |
-| n5: TV has no picture and no sound | 1 | 1 | 1 | 1 | 1 | 1 | 200 | yes |
-| n6: the remote control doesn't work anymore | 1 | 1 | 1 | 1 | 1 | 1 | 418 | yes |
-| n7: clothes take forever to dry | 1 | 1 | 2 | 1 | 1 | 1 | 196 | yes |
-| n8: clothes come out wrinkled from the dryer | 1 | 1 | 1 | 1 | 1 | 1 | 140 | yes |
-| n9: static electricity on my clothes after drying | 1 | 1 | 1 | 1 | 1 | 1 | 283 | yes |
-| n10: white film coating inside the dishwasher | 1 | 1 | 1 | 1 | 1 | 1 | 283 | yes |
-| n11: how do I clean the dishwasher filters | – | 2 | 1 | 1 | 1 | 1 | 252 | yes |
-| n12: washing machine shakes and vibrates loudly during spin | 2 | 1 | 3 | 1 | 1 | 1 | 216 | yes |
-| n13: dishwasher leaves water at the bottom and doesn't drain | 1 | 1 | 5 | 1 | 1 | 1 | 288 | yes |
+| n4: refrigerator makes loud cracking and knocking noises | 1 | 1 | 1 | 1 | 1 | 1 | 453 | yes |
+| n5: TV has no picture and no sound | 1 | 1 | 1 | 1 | 1 | 1 | 197 | yes |
+| n6: the remote control doesn't work anymore | 1 | 1 | 1 | 1 | 1 | 1 | 405 | yes |
+| n7: clothes take forever to dry | 1 | 1 | 2 | 1 | 1 | 1 | 228 | yes |
+| n8: clothes come out wrinkled from the dryer | 1 | 1 | 1 | 1 | 1 | 1 | 129 | yes |
+| n9: static electricity on my clothes after drying | 1 | 1 | 1 | 1 | 1 | 1 | 340 | yes |
+| n10: white film coating inside the dishwasher | 1 | 1 | 1 | 1 | 1 | 1 | 271 | yes |
+| n11: how do I clean the dishwasher filters | – | 2 | 1 | 1 | 1 | 1 | 298 | yes |
+| n12: washing machine shakes and vibrates loudly during spin | 2 | 1 | 3 | 1 | 1 | 1 | 200 | yes |
+| n13: dishwasher leaves water at the bottom and doesn't drain | 1 | 1 | 5 | 1 | 1 | 1 | 316 | yes |
 | x1: my microwave sparks when it runs |  |  |  |  |  |  | stopped: yes | rel 0.0 |
 | x2: car battery is dead and the engine won't start |  |  |  |  |  |  | stopped: yes | rel 0.0 |
 | x3: the air conditioner is leaking water from the indoor unit |  |  |  |  |  |  | stopped: yes | rel 0.074 |

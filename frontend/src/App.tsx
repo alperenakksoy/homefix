@@ -116,7 +116,7 @@ export default function App() {
       </header>
 
       {view === "assembly" && (
-        <main className="wide-main"><AssemblyView /></main>
+        <main className="wide-main"><AssemblyView onAsk={(q) => { setCategory("furniture"); setText(q); setResult(null); setView("diagnose"); }} /></main>
       )}
       {view === "history" && (
         <main className="single"><HistoryView categories={categories} onOpen={openFromHistory} onFollowUp={followUpFromHistory} /></main>

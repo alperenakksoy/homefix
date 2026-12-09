@@ -54,5 +54,6 @@ export default function Icon({ name, size = 20, className }: { name: string; siz
 
 /** Category id -> icon (custom categories get the wrench). */
 export function categoryIcon(id?: string | null): string {
+  if (id === "furniture") return "shelf";
   return id && ["washer", "dishwasher", "dryer", "fridge", "tv"].includes(id) ? id : "wrench";
 }

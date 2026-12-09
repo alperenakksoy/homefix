@@ -30,7 +30,7 @@ from pydantic import BaseModel
 from qdrant_client import QdrantClient
 
 from homefix.config import get_settings
-from homefix.events import bus
+from homefix.events import bus, photo_key
 from homefix.rag.answer import build_response
 from homefix.rag.context import build_context
 from homefix.rag.query import Query, analyze
@@ -129,6 +129,10 @@ def _ms(t0: float) -> str:
     return f"{(time.perf_counter() - t0) * 1000:.0f} ms"
 
 
+def _client(state: dict) -> Optional[str]:
+    return (state.get("input") or {}).get("client_id")
+
+
 def _elapsed(t0: float) -> float:
     return round((time.perf_counter() - t0) * 1000, 1)
 
@@ -174,6 +178,7 @@ class AnalyzeIn(BaseModel):
     follow_up: Optional[str] = None
     photo: Optional[dict] = None           # what the vision model read: error_code, brand, model, ...
     visual_pages: List[dict] = []          # CLIP matches for the photo
+    client_id: Optional[str] = None        # anonymous browser id: lets each live page follow its own questions
 
 
 @app.post("/rag/analyze")
@@ -184,7 +189,8 @@ def rag_analyze(inp: AnalyzeIn) -> dict:
     out = {"run_id": uuid.uuid4().hex[:12], "input": inp.model_dump(), "query": q.to_dict(),
            "trace": [{"title": "1. Query understanding (rules, no LLM)",
                       "detail": f"{'; '.join(found) or 'no code/brand/model found'} · keywords: \"{q.search_text}\" · {_ms(t0)}"}]}
-    bus.publish(out["run_id"], "understand", {**out, "gas": bool(GAS_RE.search(q.question or ""))}, _elapsed(t0))
+    bus.publish(out["run_id"], "understand", {**out, "gas": bool(GAS_RE.search(q.question or ""))}, _elapsed(t0),
+                client=inp.client_id)
     return out
 
 
@@ -200,7 +206,7 @@ def rag_retrieve(state: dict = Body(...)) -> dict:
     out = {**state, "candidates": {"manual": man["candidates"], "forum": forum["candidates"]},
            "retrieval": {"filter": man["filter"], "lanes": man["lanes"], "duplicates_merged": man["duplicates_merged"]},
            "trace": state.get("trace", []) + [{"title": "2. Hybrid retrieval (BM25 + dense + error code)", "detail": detail}]}
-    bus.publish(state.get("run_id", "?"), "retrieve", _slim(out), _elapsed(t0))
+    bus.publish(state.get("run_id", "?"), "retrieve", _slim(out), _elapsed(t0), client=_client(state))
     return out
 
 
@@ -214,7 +220,7 @@ def rag_rerank(state: dict = Body(...)) -> dict:
     out = {**state, "candidates": {"manual": man, "forum": forum},
            "trace": state.get("trace", []) + [{"title": f"3. Rerank ({s.reranker})",
                                                "detail": f"top: {top or 'none'} · {_ms(t0)}"}]}
-    bus.publish(state.get("run_id", "?"), "rerank", _slim(out), _elapsed(t0))
+    bus.publish(state.get("run_id", "?"), "rerank", _slim(out), _elapsed(t0), client=_client(state))
     return out
 
 
@@ -234,7 +240,7 @@ def rag_context(state: dict = Body(...)) -> dict:
               f"{'enough evidence' if ctx['enough_evidence'] else 'NOT enough evidence: no LLM call'} · {_ms(t0)}")
     out = {**state, "context": ctx,
            "trace": state.get("trace", []) + [{"title": "4. Context compression (token budget)", "detail": detail}]}
-    bus.publish(state.get("run_id", "?"), "compress", _slim(out, candidates=False), _elapsed(t0))
+    bus.publish(state.get("run_id", "?"), "compress", _slim(out, candidates=False), _elapsed(t0), client=_client(state))
     return out
 
 
@@ -257,7 +263,7 @@ def rag_answer(inp: AnswerIn) -> dict:
         res["coverage"] = []
     bus.publish(inp.state.get("run_id", "?"), "answer",
                 {"response": res, "llm_text": inp.llm_text, "llm_error": inp.llm_error, "llm_skipped": inp.llm_skipped},
-                _elapsed(t0))
+                _elapsed(t0), client=_client(inp.state))
     return res
 
 
@@ -323,6 +329,7 @@ BUILTIN = [
     {"id": "dishwasher", "label": "Dishwasher", "icon": "🍽️"},
     {"id": "dryer", "label": "Dryer", "icon": "🌀"},
     {"id": "fridge", "label": "Fridge", "icon": "🧊"},
+    {"id": "furniture", "label": "Furniture", "icon": "🪑"},   # enrolled IKEA products (Assembly page)
 ]
 CUSTOM_FILE = s.data_dir / "categories.json"      # user-created categories
 UPLOAD_DIR = s.data_dir / "manuals" / "uploads"
@@ -471,6 +478,7 @@ class ImageSearchRequest(BaseModel):
     appliance_type: Optional[str] = None
     k: int = 4
     include_top_image: bool = False     # also return the best page as a small JPEG (for the vision model)
+    client_id: Optional[str] = None     # which browser asked (live architecture page)
 
 
 @app.post("/search_images")
@@ -500,7 +508,7 @@ def search_images(req: ImageSearchRequest) -> dict:
     } for e in best]
     out = {"results": results}
     if req.image_b64:      # a user's photo: the start of a question with a photo
-        bus.publish("photo", "image", {"results": results}, None)
+        bus.publish(photo_key(_clean(req.client_id)), "image", {"results": results}, None, client=_clean(req.client_id))
     if req.include_top_image and best:
         out["top_page_b64"] = vision.page_jpeg_b64(best[0]["hit"].payload["image_path"])
     return out
@@ -525,15 +533,23 @@ def assembly_list() -> list:
     return ikea.list_cached(s)
 
 
-@app.get("/assembly/{ref}")
-def assembly_get(ref: str) -> dict:
-    """Fetch (first time) or load the instructions for an article number or IKEA product URL."""
+def _ikea_manual(ref: str) -> dict:
+    """Fetch (first time) or load everything IKEA publishes for an article number / product URL."""
     try:
-        return ikea.ensure_manual(client, s, _article(ref))
+        m = ikea.ensure_manual(client, s, _article(ref))
     except ikea.IkeaError as e:
         raise HTTPException(404, str(e))
     except OSError as e:
         raise HTTPException(502, f"Could not reach ikea.com: {e}")
+    if m.pop("new", False):          # new text chunks / a new "furniture" category: refresh what depends on the index
+        for cache in (known_brands, index_stats, suggestion_bank, manuals_cached):
+            cache.cache_clear()
+    return m
+
+
+@app.get("/assembly/{ref}")
+def assembly_get(ref: str) -> dict:
+    return _ikea_manual(ref)
 
 
 class MatchIn(BaseModel):
@@ -611,6 +627,32 @@ def history_delete(hid: str, user_id: str) -> dict:
 @app.delete("/history")
 def history_clear(user_id: str) -> dict:
     return {"deleted": store.delete_history(_uid(user_id))}
+
+
+class FurnitureIn(BaseModel):
+    user_id: str
+    ref: str                       # IKEA product link or article number
+    room: str = ""
+    nickname: str = ""
+
+
+@app.get("/furniture")
+def furniture_list(user_id: str) -> list:
+    """This user's enrolled IKEA products."""
+    return store.list_furniture(_uid(user_id))
+
+
+@app.post("/furniture")
+def furniture_add(f: FurnitureIn) -> dict:
+    """Enrol a product by link or number: fetches and indexes everything IKEA publishes for it."""
+    m = _ikea_manual(f.ref)
+    fid = store.add_furniture(_uid(f.user_id), m["article"], m["title"], m.get("image"), f.room, f.nickname)
+    return {**ikea.summary(m), "manual_id": m["id"], "id": fid}   # id = this enrolment (for delete)
+
+
+@app.delete("/furniture/{fid}")
+def furniture_delete(fid: str, user_id: str) -> dict:
+    return {"deleted": store.delete_furniture(_uid(user_id), fid)}
 
 
 @app.get("/memory")

@@ -1,11 +1,17 @@
 /** IKEA assembly instructions: fetched by article number (Python API) or read from a label photo (n8n). */
-import { shrinkImage } from "./client";
+import { shrinkImage, userId } from "./client";
 
-export interface AssemblyPage { n: number; kind: "cover" | "safety" | "step" | "blank"; image_url: string }
+export interface AssemblyPage { n: number; kind: "cover" | "safety" | "step" | "blank"; set?: "assembly" | "disassembly"; image_url: string }
+export interface AssemblyDoc { group: string; header: string; label: string; url: string }
 export interface AssemblyManual {
   id: string; article: string; article_display: string; title: string; image: string | null; url: string;
-  pdfs: string[]; pages: AssemblyPage[]; step_pages: number; text_chars_on_step_pages: number;
+  pdfs: string[]; pages: AssemblyPage[]; step_pages: number; disassembly_pages?: number; text_chars_on_step_pages: number;
+  documents?: AssemblyDoc[]; videos?: string[];
+  good_to_know?: { name: string; text: string }[]; care?: string[]; materials?: { part: string; material: string }[];
+  safety?: string[]; packages?: { name: string; type: string; quantity: number; measurements: Record<string, string> }[];
 }
+/** A product this user enrolled (GET/POST /furniture). */
+export interface Furniture { id: string; article: string; title: string; image: string | null; room: string; nickname: string }
 export type AssemblySummary = Pick<AssemblyManual, "id" | "article" | "article_display" | "title" | "image" | "url" | "step_pages">;
 export interface PageMatch { n: number; similarity: number; image_url: string }
 
@@ -44,4 +50,18 @@ export async function identifyLabel(photo: File): Promise<{ article: string | nu
   const form = new FormData();
   form.append("image", await shrinkImage(photo, 1280), "label.jpg");
   return json(await fetch("/api/assembly-identify", { method: "POST", body: form }), "Reading the label");
+}
+
+export const listFurniture = async () =>
+  json<Furniture[]>(await fetch(`/furniture?user_id=${encodeURIComponent(userId())}`), "Loading your furniture");
+
+/** Enrol by IKEA product link or article number: the API fetches and indexes everything IKEA publishes for it. */
+export async function addFurniture(ref: string, room: string): Promise<Furniture> {
+  const r = await fetch("/furniture", { method: "POST", headers: { "Content-Type": "application/json" },
+                                        body: JSON.stringify({ user_id: userId(), ref, room }) });
+  return json(r, "Adding the product");
+}
+
+export async function removeFurniture(id: string): Promise<void> {
+  await fetch(`/furniture/${id}?user_id=${encodeURIComponent(userId())}`, { method: "DELETE" });
 }
