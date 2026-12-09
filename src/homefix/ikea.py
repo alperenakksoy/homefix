@@ -69,9 +69,28 @@ def parse_ref(text: str) -> Optional[dict]:
         return {"key": text.strip().lower()}
     pdfs = [m.group(0) for m in _PDF.finditer(text)]
     if pdfs:
-        return {"key": _PDF.search(pdfs[0]).group(3).lower(), "pdfs": pdfs}
+        rest = _PDF.sub(" ", text)                        # an article number typed next to the links
+        return {"key": _PDF.search(pdfs[0]).group(3).lower(), "pdfs": pdfs, "alias": parse_article(rest)}
     art = parse_article(text)
     return {"key": art} if art else None
+
+
+def _aliases_file(s) -> Path:
+    return s.data_dir / "ikea" / "aliases.json"
+
+
+def remember_alias(s, article: str, key: str) -> None:
+    """Article number -> a product known only from its PDF links (e.g. discontinued MALM 304.035.71)."""
+    f = _aliases_file(s)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    data = json.loads(f.read_text()) if f.exists() else {}
+    data[article] = key
+    f.write_text(json.dumps(data, indent=1))
+
+
+def alias(s, article: str) -> Optional[str]:
+    f = _aliases_file(s)
+    return json.loads(f.read_text()).get(article) if f.exists() else None
 
 
 def product_from_pdfs(urls: List[str]) -> dict:
@@ -146,9 +165,9 @@ def fetch_product(article: str) -> dict:
             time.sleep(0.3)
     if body is None:
         checked = ", ".join(m.split("/")[0].upper() for m in [MARKET] + FALLBACK_MARKETS)
-        raise IkeaError(f"No IKEA product page for {display(article)} (checked {checked}). It may be discontinued "
-                        f"(IKEA removes those pages), or the number may belong to a single part. Check the label for the "
-                        f"8-digit number next to the product name, or paste the product's link from ikea.com.")
+        raise IkeaError(f"No IKEA product page for {display(article)} (checked {checked}): it is probably discontinued "
+                        f"(IKEA removes those pages) or a part number. If you have its instruction PDF link (on a second-hand "
+                        f"listing, or saved earlier), paste the link here, together with the number to remember it.")
     page = body.decode("utf-8", "replace")
     title = re.sub(r"\s+-\s+IKEA.*$", "", (_meta(page, "title") or "").strip())
 

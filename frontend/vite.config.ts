@@ -23,6 +23,8 @@ export default defineConfig(({ mode }) => {
         "/suggest": { target: "http://localhost:8000" },
         // A user's enrolled IKEA furniture (Python API)
         "/furniture": { target: "http://localhost:8000" },
+        // What is saved under a personal key (key menu in the header)
+        "/profile": { target: "http://localhost:8000" },
         // Categories + manuals (list/upload) live in the Python API, not n8n.
         "/api/categories": { target: "http://localhost:8000", rewrite: (p) => p.replace(/^\/api/, "") },
         "/api/manuals": { target: "http://localhost:8000", rewrite: (p) => p.replace(/^\/api/, "") },

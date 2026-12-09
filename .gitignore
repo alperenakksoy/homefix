@@ -10,3 +10,9 @@ data/categories.json
 
 # IKEA assembly PDFs fetched on request (IKEA copyright: never commit or redistribute)
 data/ikea/
+
+# guide build output (the PDF itself is committed)
+docs/guide/img/
+docs/guide/HomeFix_Guide.html
+docs/guide/node_modules/
+docs/guide/package*.json

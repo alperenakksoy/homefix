@@ -654,3 +654,23 @@ a.wordmark{color:var(--ink);text-decoration:none}
 .docs a{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--accent);text-decoration:none}
 .docs a:hover{text-decoration:underline}
 .ask-btn{width:100%}
+
+/* personal key menu */
+.keymenu{position:relative}
+.key-btn{display:grid;place-items:center;width:34px;height:34px;border:0;border-radius:50%;background:var(--fill2);color:var(--ink2);transition:background .2s}
+.key-btn:hover,.key-btn[aria-expanded="true"]{background:var(--line2);color:var(--ink)}
+.key-panel{position:absolute;right:0;top:44px;z-index:30;width:380px;padding:20px;border-radius:18px;background:var(--card);
+  box-shadow:0 18px 50px rgba(0,0,0,.16),0 0 0 1px var(--line);animation:fadeup .18s ease}
+.key-panel h3{margin:0 0 6px;font-size:17px}
+.key-panel .meta{margin:0 0 10px}
+.key-panel label{margin:0 0 6px}
+.key-row{display:flex;gap:8px;align-items:center}
+.key-row code{flex:1;min-width:0;padding:9px 10px;border-radius:10px;background:var(--fill);font-family:var(--mono);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;user-select:all}
+.key-row .input{flex:1;min-width:0;padding:8px 10px;font-size:13px}
+.key-sep{height:1px;background:var(--line);margin:14px 0}
+.key-found{margin-top:10px;padding:12px;border-radius:12px;background:var(--accent-soft)}
+.key-found p{margin:0 0 8px;font-size:14px}
+.key-found .button.primary{min-height:36px;padding:0 16px;font-size:14px}
+.warn-foot{display:flex;gap:6px;align-items:flex-start;margin-top:14px}
+.warn-foot .icon{color:var(--orange);margin-top:2px}
+@media (max-width:760px){.key-panel{width:calc(100vw - 32px);right:-8px}}

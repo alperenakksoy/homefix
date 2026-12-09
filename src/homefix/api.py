@@ -548,8 +548,12 @@ def _ikea_manual(ref: str) -> dict:
     """Fetch (first time) or load everything IKEA publishes for an article number, a product URL,
     or instruction PDF link(s)."""
     r = _parse_ref(ref)
+    if not r.get("pdfs"):                      # a number we only know from PDF links pasted earlier
+        r["key"] = ikea.alias(s, r["key"]) or r["key"]
     try:
         m = ikea.ensure_manual(client, s, r["key"], pdfs=r.get("pdfs"))
+        if r.get("alias"):
+            ikea.remember_alias(s, r["alias"], r["key"])
     except ikea.IkeaError as e:
         raise HTTPException(404, str(e))
     except OSError as e:
@@ -640,6 +644,14 @@ def history_delete(hid: str, user_id: str) -> dict:
 @app.delete("/history")
 def history_clear(user_id: str) -> dict:
     return {"deleted": store.delete_history(_uid(user_id))}
+
+
+@app.get("/profile")
+def profile(user_id: str) -> dict:
+    """What is saved under a personal key (shown before switching devices to that key)."""
+    uid = _uid(user_id)
+    return {"history": len(store.list_history(uid, limit=1000)), "appliances": len(store.list_appliances(uid)),
+            "furniture": len(store.list_furniture(uid))}
 
 
 class FurnitureIn(BaseModel):

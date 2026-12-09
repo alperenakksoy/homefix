@@ -38,6 +38,8 @@ const PATHS: Record<string, JSX.Element> = {
   answer: <><path d="M4.5 5h15v11H10l-5.5 4z" /><path d="M8.5 10.5 11 13l4.5-4.5" /></>,
   hexkey: <path d="M7 3.5h3.2v11.8a1.6 1.6 0 0 0 1.6 1.6h8.7v3.6H11a4 4 0 0 1-4-4z" />,
   shelf: <><rect x="5" y="3" width="14" height="18" rx="1.5" /><path d="M5 9h14M5 15h14M8.5 6h2M8.5 12h4M8.5 18h3" /></>,
+  key: <><circle cx="8" cy="15" r="4" /><path d="m10.9 12.1 8.6-8.6M16.5 6.5l2.5 2.5M14 9l2 2" /></>,
+  copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8" /></>,
   scissors: <><circle cx="6.5" cy="7" r="2.5" /><circle cx="6.5" cy="17" r="2.5" /><path d="M8.6 8.4 20 17M8.6 15.6 20 7" /></>,
 };
 

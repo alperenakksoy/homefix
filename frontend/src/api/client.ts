@@ -183,3 +183,16 @@ export async function suggest(q: string, category: string | null, signal?: Abort
   if (!r.ok) return { suggestions: [], coverage: [] };
   return r.json();
 }
+
+/** Counts of what is saved under a personal key. */
+export async function profile(key: string): Promise<{ history: number; appliances: number; furniture: number }> {
+  const r = await fetch(`/profile?user_id=${encodeURIComponent(key)}`);
+  if (!r.ok) throw new Error(r.status === 400 ? "That doesn't look like a HomeFix key." : `Checking the key failed (HTTP ${r.status}).`);
+  return r.json();
+}
+
+/** Use another device's key in this browser: its history, appliances and furniture appear here. */
+export function switchKey(key: string): void {
+  localStorage.setItem("homefix_user", key.trim());
+  window.location.reload();
+}

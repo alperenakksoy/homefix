@@ -12,6 +12,7 @@ import HistoryView from "./components/HistoryView";
 import MemoryView from "./components/MemoryView";
 import Icon from "./components/Icon";
 import AssemblyView from "./components/AssemblyView";
+import KeyMenu from "./components/KeyMenu";
 
 type View = "diagnose" | "assembly" | "history" | "memory";
 
@@ -112,6 +113,7 @@ export default function App() {
               <Icon name="flow" size={16} /><span>How it works</span>
             </a>
           </nav>
+          <KeyMenu />
         </div>
       </header>
 

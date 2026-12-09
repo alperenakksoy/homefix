@@ -127,6 +127,15 @@ chosen on this same set, so these numbers are optimistic. One gold label (n13) w
 miss, because other brands word "won't drain" differently. Next step: a held-out set of new questions written
 by someone who hasn't seen the manuals, plus answer-level checks (are the steps correct?), not only retrieval.
 
+## Later changes (after these measurements)
+
+- **Category-aware relaxation.** A category the user picked is only widened to all appliances when it has
+  *no* hits (before: fewer than 3). Small categories, e.g. one enrolled IKEA product, stay on topic.
+- **Contextual sentence scoring.** Compression scores each sentence together with its manual and section
+  name. Alone, “Wipe clean with a cloth” scored ~0 for “how do I clean my BILLY”, because the sentence does
+  not mention BILLY. Re-running the evaluation after both changes: still 100% Hit@1, 19/19 context hits,
+  ~79% fewer tokens.
+
 ## Known limits
 
 - PDF table extraction is noisy for some manuals (scrambled cells); this limits plain-language questions.

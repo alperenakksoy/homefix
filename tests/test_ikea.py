@@ -54,7 +54,8 @@ def test_pdf_links_and_second_hand_listings():
     a = "https://www.ikea.com/de/en/assembly_instructions/malm-chest-of-4-drawers-white__AA-1972340-2-2.pdf"
     c = "https://www.ikea.com/de/en/manuals/malm-chest-of-4-drawers-white__AA-2180177-2-2.pdf"
     r = parse_ref(f"{a}\n{c}")
-    assert r == {"key": "aa-1972340", "pdfs": [a, c]}
+    assert r == {"key": "aa-1972340", "pdfs": [a, c], "alias": None}
+    assert parse_ref(f"304.035.71 {a}")["alias"] == "30403571"            # number typed next to the link
     p = product_from_pdfs(r["pdfs"])
     assert p["title"] == "MALM chest of 4 drawers white" and p["pdfs"] == [a]
     assert [d["group"] for d in p["documents"]] == ["assembly", "manual"]
