@@ -521,10 +521,21 @@ from homefix import ikea
 
 
 def _article(ref: str) -> str:
-    art = ikea.parse_article(ref)
+    art = ikea.parse_article(ref) or (ref.lower() if re.fullmatch(r"(?i)aa-\d+", ref or "") else None)
     if not art:
         raise HTTPException(400, "That doesn't look like an IKEA article number (8 digits, e.g. 002.638.50).")
     return art
+
+
+def _parse_ref(ref: str) -> dict:
+    try:
+        r = ikea.parse_ref(ref)
+    except ikea.IkeaError as e:
+        raise HTTPException(400, str(e))
+    if not r:
+        raise HTTPException(400, "Paste an IKEA product link, an instruction PDF link from ikea.com, "
+                                 "or the 8-digit article number from the label (e.g. 002.638.50).")
+    return r
 
 
 @app.get("/assembly")
@@ -534,9 +545,11 @@ def assembly_list() -> list:
 
 
 def _ikea_manual(ref: str) -> dict:
-    """Fetch (first time) or load everything IKEA publishes for an article number / product URL."""
+    """Fetch (first time) or load everything IKEA publishes for an article number, a product URL,
+    or instruction PDF link(s)."""
+    r = _parse_ref(ref)
     try:
-        m = ikea.ensure_manual(client, s, _article(ref))
+        m = ikea.ensure_manual(client, s, r["key"], pdfs=r.get("pdfs"))
     except ikea.IkeaError as e:
         raise HTTPException(404, str(e))
     except OSError as e:
@@ -547,7 +560,7 @@ def _ikea_manual(ref: str) -> dict:
     return m
 
 
-@app.get("/assembly/{ref}")
+@app.get("/assembly/{ref:path}")          # :path, so a pasted PDF/product link (with slashes) works too
 def assembly_get(ref: str) -> dict:
     return _ikea_manual(ref)
 

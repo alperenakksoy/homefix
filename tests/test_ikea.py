@@ -46,3 +46,19 @@ def test_product_page_is_read_completely(monkeypatch):
     assert p["safety"] == ["Anchor it."] and p["packages"][0]["measurements"]["weight"] == "36.85 kg"
     facts = ikea.facts_text(p)
     assert "Care: Wipe clean." in facts and "Safety: Anchor it." in facts and "36.85 kg" in facts
+
+
+def test_pdf_links_and_second_hand_listings():
+    import pytest
+    from homefix.ikea import IkeaError, parse_ref, product_from_pdfs
+    a = "https://www.ikea.com/de/en/assembly_instructions/malm-chest-of-4-drawers-white__AA-1972340-2-2.pdf"
+    c = "https://www.ikea.com/de/en/manuals/malm-chest-of-4-drawers-white__AA-2180177-2-2.pdf"
+    r = parse_ref(f"{a}\n{c}")
+    assert r == {"key": "aa-1972340", "pdfs": [a, c]}
+    p = product_from_pdfs(r["pdfs"])
+    assert p["title"] == "MALM chest of 4 drawers white" and p["pdfs"] == [a]
+    assert [d["group"] for d in p["documents"]] == ["assembly", "manual"]
+    assert parse_ref("aa-1972340") == {"key": "aa-1972340"}                  # reopening a saved product
+    assert parse_ref("002.638.50") == {"key": "00263850"}
+    with pytest.raises(IkeaError, match="second-hand"):
+        parse_ref("https://www.ikea.com/de/de/second-hand/buy-from-ikea/#/dortmund/882174748")

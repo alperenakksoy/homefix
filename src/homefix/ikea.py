@@ -53,7 +53,46 @@ def parse_article(text: str) -> Optional[str]:
     return ("s" if m.group(1) else "") + m.group(2) + m.group(3) + m.group(4)
 
 
+# Direct links to IKEA documents (allowed by ikea.com's robots.txt, unlike web-api.ikea.com):
+# https://www.ikea.com/de/en/assembly_instructions/malm-chest-of-4-drawers-white__AA-1972340-2-2.pdf
+_PDF = re.compile(r"https?://www\.ikea\.com/[a-z]{2}/[a-z]{2}/(assembly_instructions|manuals)/([a-z0-9-]+)__(AA-\d+)[^\s\"'<>]*?\.pdf", re.I)
+
+
+def parse_ref(text: str) -> Optional[dict]:
+    """What the user pasted: IKEA instruction PDF link(s), a product link or an article number."""
+    text = text or ""
+    if "second-hand" in text or "buy-from-ikea" in text:
+        raise IkeaError("That is a listing in IKEA's second-hand marketplace. HomeFix can't read those pages "
+                        "(IKEA doesn't allow automated access to them). On the listing, open \"Assembly instructions\", "
+                        "copy that PDF link and paste it here (you can paste several links at once).")
+    if re.fullmatch(r"(?i)\s*aa-\d+\s*", text):              # a product saved from PDF links, reopened
+        return {"key": text.strip().lower()}
+    pdfs = [m.group(0) for m in _PDF.finditer(text)]
+    if pdfs:
+        return {"key": _PDF.search(pdfs[0]).group(3).lower(), "pdfs": pdfs}
+    art = parse_article(text)
+    return {"key": art} if art else None
+
+
+def product_from_pdfs(urls: List[str]) -> dict:
+    """A 'product' built from document links alone (no product page to read: e.g. discontinued items)."""
+    docs, slug = [], None
+    for u in dict.fromkeys(urls):
+        m = _PDF.search(u)
+        group = "assembly" if m.group(1).lower() == "assembly_instructions" else "manual"
+        docs.append({"group": group, "header": DOC_HEADERS[group], "label": "", "url": u})
+        slug = slug or m.group(2)
+    words = (slug or "ikea-product").split("-")
+    title = " ".join([words[0].upper()] + words[1:])
+    key = _PDF.search(urls[0]).group(3)
+    return {"article": key.lower(), "article_display": key.upper(), "title": title, "image": None, "url": urls[0],
+            "description": "", "documents": docs, "pdfs": [d["url"] for d in docs if d["group"] == "assembly"],
+            "videos": [], "good_to_know": [], "materials": [], "care": [], "safety": [], "packages": []}
+
+
 def display(article: str) -> str:
+    if article.lower().startswith("aa-"):                     # keyed by an instruction document id
+        return article.upper()
     d = article.lstrip("sS")
     return ("S" if article[:1].lower() == "s" else "") + f"{d[:3]}.{d[3:6]}.{d[6:]}"
 
@@ -221,7 +260,7 @@ def _download(url: str, dest: Path) -> Path:
     return dest
 
 
-def ensure_manual(client, s, article: str, dpi: int = 110) -> dict:
+def ensure_manual(client, s, article: str, dpi: int = 110, pdfs: Optional[List[str]] = None) -> dict:
     """Everything for one article number, fetched once and cached:
        assembly (+ disassembly) PDFs -> page images -> CLIP (the step viewer, "Where am I?")
        care/other PDFs + the page's facts -> text chunks (the Diagnose chat can answer and cite them)."""
@@ -237,7 +276,7 @@ def ensure_manual(client, s, article: str, dpi: int = 110) -> dict:
     from homefix.vectorstore.collections import ensure_collections
     from homefix.vectorstore.store import upsert_chunks
 
-    product = fetch_product(article)
+    product = product_from_pdfs(pdfs) if pdfs else fetch_product(article)
     if not product["pdfs"]:
         raise IkeaError(f"{product['title']} ({display(article)}) has no assembly instructions on ikea.com: "
                         "it may not need assembly.")
@@ -288,6 +327,8 @@ def ensure_manual(client, s, article: str, dpi: int = 110) -> dict:
                                                        appliance_type="furniture"), chunks, emb)
 
     assembly_steps = [p for p in pages if p["kind"] == "step" and p["set"] == "assembly"]
+    if not product.get("image") and pages:                  # PDF-only products: use the manual's cover as picture
+        product["image"] = pages[0]["image_url"]
     manual = {**product, "id": mid, "version": MANUAL_VERSION, "pages": pages, "step_pages": len(assembly_steps),
               "disassembly_pages": sum(p["kind"] == "step" and p["set"] == "disassembly" for p in pages),
               "text_chars_on_step_pages": sum(p["text_chars"] for p in assembly_steps),

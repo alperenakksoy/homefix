@@ -106,7 +106,7 @@ export default function AssemblyView({ onAsk }: { onAsk: (text: string) => void 
             </div>
             <div className="enrol">
               <input className="field" value={addRef} onChange={(e) => setAddRef(e.target.value)} disabled={adding}
-                     placeholder="Paste a link from ikea.com, or an article number" aria-label="IKEA link or article number"
+                     placeholder="Paste an ikea.com product link, instruction PDF link(s), or an article number" aria-label="IKEA link or article number"
                      onKeyDown={(e) => { if (e.key === "Enter" && addRef.trim() && !adding) enrol(); }} />
               <input className="field room" value={room} onChange={(e) => setRoom(e.target.value)} disabled={adding}
                      placeholder="Room (optional)" aria-label="Room" list="rooms" />
