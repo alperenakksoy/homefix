@@ -71,7 +71,7 @@ python scripts/eval_rag.py                    # retrieval evaluation -> docs/EVA
 # after changing chunking/embedders: python scripts/reindex.py --recreate   (~15 min, from the local PDFs)
 
 # 4. API (keep running)
-uvicorn homefix.api:app --host 0.0.0.0 --port 8000 --reload --reload-dir src
+uvicorn homefix.api:app --host 0.0.0.0 --port 8000 --reload --reload-dir src --timeout-graceful-shutdown 3
 
 # 5. Page (keep running)
 cd frontend && cp .env.example .env           # set VITE_API_MODE=real
@@ -83,6 +83,16 @@ deactivate `02` (same webhook path) → activate `04`. Details: `n8n/README.md`.
 
 Before importing an edited workflow: `python scripts/check_workflows.py` (syntax-checks every Code node and checks
 the LLM system prompt matches `homefix.rag.answer.SYSTEM_PROMPT`).
+
+## Share it with teammates (temporary public link)
+Everything (page, API, n8n, pages) goes through the Vite server on :5173, so one tunnel shares it all:
+```bash
+brew install cloudflared
+cloudflared tunnel --url http://localhost:5173      # prints https://<random>.trycloudflare.com
+```
+Your laptop must stay on with everything running; the link changes on every restart. Anyone with the link uses
+your Groq quota and can upload manuals, so share it only with the group and stop it (Ctrl+C) after the demo.
+The live architecture page falls back from streaming to 1-second polling when a tunnel buffers the stream.
 
 ## Layout
 ```

@@ -137,12 +137,34 @@ def _elapsed(t0: float) -> float:
 GAS_RE = re.compile(r"\b(gas|propane|carbon monoxide|co alarm)\b", re.I)
 
 
+# What the architecture page shows of a candidate (no chunk text: events stay a few KB,
+# which also keeps them flowing through proxies/tunnels that hold back large frames).
+_EVENT_FIELDS = {"point_id", "cite", "source", "manual_id", "brand", "model", "page_no", "kind", "title", "lanes",
+                 "rrf", "exact_code", "also_in", "relevance", "retrieval_rank", "rerank_rank", "score"}
+
+
+def _slim(state: dict, candidates: bool = True) -> dict:
+    out = {k: v for k, v in state.items() if k != "candidates"}
+    if candidates and "candidates" in state:
+        out["candidates"] = {src: [{k: v for k, v in c.items() if k in _EVENT_FIELDS} for c in lst]
+                             for src, lst in state["candidates"].items()}
+    return out
+
+
+@app.get("/rag/events/poll")
+def rag_events_poll(since: float = 0) -> list:
+    """Same events as /rag/events, for clients behind a proxy that buffers streams (e.g. a tunnel)."""
+    return bus.since(since)
+
+
 @app.get("/rag/events")
 async def rag_events():
     """Server-Sent Events: every RAG stage, live, for the architecture page."""
     from fastapi.responses import StreamingResponse
-    return StreamingResponse(bus.stream(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    # Exactly "text/event-stream" (no "; charset"): tunnels such as cloudflared only stream
+    # responses they recognise as SSE, and buffer everything else.
+    return StreamingResponse(bus.stream(), headers={"Content-Type": "text/event-stream",
+                                                    "Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 class AnalyzeIn(BaseModel):
@@ -178,7 +200,7 @@ def rag_retrieve(state: dict = Body(...)) -> dict:
     out = {**state, "candidates": {"manual": man["candidates"], "forum": forum["candidates"]},
            "retrieval": {"filter": man["filter"], "lanes": man["lanes"], "duplicates_merged": man["duplicates_merged"]},
            "trace": state.get("trace", []) + [{"title": "2. Hybrid retrieval (BM25 + dense + error code)", "detail": detail}]}
-    bus.publish(state.get("run_id", "?"), "retrieve", out, _elapsed(t0))
+    bus.publish(state.get("run_id", "?"), "retrieve", _slim(out), _elapsed(t0))
     return out
 
 
@@ -192,7 +214,7 @@ def rag_rerank(state: dict = Body(...)) -> dict:
     out = {**state, "candidates": {"manual": man, "forum": forum},
            "trace": state.get("trace", []) + [{"title": f"3. Rerank ({s.reranker})",
                                                "detail": f"top: {top or 'none'} · {_ms(t0)}"}]}
-    bus.publish(state.get("run_id", "?"), "rerank", out, _elapsed(t0))
+    bus.publish(state.get("run_id", "?"), "rerank", _slim(out), _elapsed(t0))
     return out
 
 
@@ -212,7 +234,7 @@ def rag_context(state: dict = Body(...)) -> dict:
               f"{'enough evidence' if ctx['enough_evidence'] else 'NOT enough evidence: no LLM call'} · {_ms(t0)}")
     out = {**state, "context": ctx,
            "trace": state.get("trace", []) + [{"title": "4. Context compression (token budget)", "detail": detail}]}
-    bus.publish(state.get("run_id", "?"), "compress", out, _elapsed(t0))
+    bus.publish(state.get("run_id", "?"), "compress", _slim(out, candidates=False), _elapsed(t0))
     return out
 
 

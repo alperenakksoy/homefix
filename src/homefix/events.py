@@ -39,8 +39,16 @@ class EventBus:
         for q in subs:
             loop.call_soon_threadsafe(q.put_nowait, ev)
 
-    async def stream(self) -> AsyncIterator[str]:
+    def since(self, t: float) -> List[dict]:
+        """Events of the current run newer than t (polling fallback for proxies that buffer SSE)."""
+        with self._lock:
+            return [ev for ev in self._last if ev["t"] > t]
+
+    async def stream(self, max_seconds: float = 60) -> AsyncIterator[str]:
+        """One subscriber. Ends after max_seconds (the browser's EventSource reconnects
+        after `retry`), so an open page never blocks a server reload or shutdown."""
         self._loop = asyncio.get_running_loop()
+        deadline = self._loop.time() + max_seconds
         q: asyncio.Queue = asyncio.Queue()
         with self._lock:
             self._subs.add(q)
@@ -49,9 +57,9 @@ class EventBus:
             yield "retry: 2000\n\n"
             for ev in replay:
                 yield f"data: {json.dumps({**ev, 'replay': True})}\n\n"
-            while True:
+            while (left := deadline - self._loop.time()) > 0:
                 try:
-                    ev = await asyncio.wait_for(q.get(), timeout=15)
+                    ev = await asyncio.wait_for(q.get(), timeout=min(15, left))
                     yield f"data: {json.dumps(ev)}\n\n"
                 except asyncio.TimeoutError:
                     yield ": keep-alive\n\n"

@@ -11,6 +11,9 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     server: {
+      // Sharing with teammates through a temporary Cloudflare Tunnel
+      // (cloudflared tunnel --url http://localhost:5173): allow its hostname.
+      allowedHosts: [".trycloudflare.com"],
       proxy: {
         // Categories + manuals (list/upload) live in the Python API, not n8n.
         // RAG stages + index stats (the "How it works" page calls them one by one)

@@ -111,15 +111,36 @@ export default function ArchitecturePage() {
     document.title = "HomeFix · Architecture";
     ragStats().then(setStats).catch(() => {});
     listCategories().then(setCategories).catch(() => {});
-    const es = new EventSource("/rag/events");
-    es.onopen = () => setConn("live");
-    es.onerror = () => setConn("down");
-    es.onmessage = (m) => {
-      const ev = JSON.parse(m.data) as RunEvent;
+    // Live updates: Server-Sent Events, or polling when a proxy (e.g. a Cloudflare tunnel) holds the stream back.
+    let last = 0, gotData = false, poll: number | undefined, stopped = false;
+    const onEvent = (ev: RunEvent) => {
+      gotData = true;
+      last = Math.max(last, ev.t);
       setRun((r) => applyEvent(r, ev));
       if (ev.stage === "understand" && !ev.replay) setFollow(true);
     };
-    return () => es.close();
+    const es = new EventSource("/rag/events");
+    es.onopen = () => setConn("live");
+    es.onerror = () => { if (!poll) setConn("down"); };
+    es.onmessage = (m) => onEvent(JSON.parse(m.data) as RunEvent);
+    const startPolling = async () => {
+      es.close();
+      let first = true;
+      const tick = async () => {
+        try {
+          const r = await fetch(`/rag/events/poll?since=${last}`);
+          const evs = (await r.json()) as RunEvent[];
+          evs.forEach((ev) => onEvent(first ? { ...ev, replay: true } : ev));
+          first = false;
+          setConn("live");
+        } catch { setConn("down"); }
+        if (!stopped) poll = window.setTimeout(tick, 1000);
+      };
+      tick();
+    };
+    // Replayed events arrive at once on a direct connection; nothing after 4 s = a buffering proxy.
+    const probe = window.setTimeout(() => { if (!gotData) startPolling(); }, 4000);
+    return () => { stopped = true; es.close(); clearTimeout(probe); if (poll) clearTimeout(poll); };
   }, []);
 
   const d = useMemo(() => derive(run), [run]);
