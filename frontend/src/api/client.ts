@@ -6,7 +6,7 @@
  * one-line env change, and no component has to change.
  */
 import { mockDiagnose, mockListCategories, mockListManuals, mockUploadManual } from "./mock";
-import type { Appliance, Category, DiagnoseRequest, DiagnoseResponse, HistoryEntry, HistoryItem, Manual, UploadManualRequest } from "./types";
+import type { Appliance, Category, CoverageNote, Suggestion, DiagnoseRequest, DiagnoseResponse, HistoryEntry, HistoryItem, Manual, UploadManualRequest } from "./types";
 
 const MODE = import.meta.env.VITE_API_MODE ?? "mock";
 
@@ -48,7 +48,7 @@ export async function uploadManual(req: UploadManualRequest): Promise<Manual> {
  * Phone photos are 3-8 MB; the vision model accepts ~4 MB and only needs to read
  * a display. Downscale to max 1280 px JPEG in the browser before uploading.
  */
-async function shrinkImage(file: File, maxSide = 1280): Promise<Blob> {
+export async function shrinkImage(file: File, maxSide = 1280): Promise<Blob> {
   const bmp = await createImageBitmap(file);
   const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
   const canvas = document.createElement("canvas");
@@ -153,4 +153,15 @@ export function memoryNote(apps: Appliance[], category: string | null): string {
     const extra = [a.nickname, a.notes].filter(Boolean).join("; ");
     return extra ? `${name} (${extra})` : name;
   }).join(" | ");
+}
+
+/** As the user types: answerable questions from the manuals + what will (not) be searched. */
+export async function suggest(q: string, category: string | null, signal?: AbortSignal):
+    Promise<{ suggestions: Suggestion[]; coverage: CoverageNote[] }> {
+  if (MODE === "mock") return { suggestions: [], coverage: [] };
+  const params = new URLSearchParams({ q });
+  if (category) params.set("category", category);
+  const r = await fetch(`/suggest?${params}`, { signal });
+  if (!r.ok) return { suggestions: [], coverage: [] };
+  return r.json();
 }

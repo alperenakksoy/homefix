@@ -23,6 +23,7 @@ stories** (Reddit, iFixit, YouTube).
 | **One LLM call** | n8n workflow 04: each RAG stage is its own node; the LLM only writes the final text. No evidence → no LLM call |
 | **Grounding** | Code maps `[S#]` citations to manual pages, drops steps citing nothing real, measures word support, and computes confidence from retrieval scores. LLM down → extractive answer from the manual |
 | **Safety** | Any mention of gas / carbon monoxide → fixed evacuation advice, no AI involved |
+| **Assembly (IKEA)** | Lost the paper manual? Type the article number from the label (e.g. `002.638.50`) or photograph the label (n8n workflow 05, one vision call). HomeFix fetches the official assembly PDF from the product page on ikea.com, indexes its pages with CLIP, and shows them as a step viewer: *Assemble*, *Take apart* (reverse order, for moving), and *Where am I?* (photo of the half-built piece → the 3 closest pages). IKEA instructions are wordless, so this is image retrieval, not text |
 | **Live architecture page** | `http://localhost:5173/architecture` ("How it works" in the app opens it in a new tab). It listens to `GET /rag/events`: every question asked in the app is drawn stage by stage as n8n runs it: search lanes, rerank scores, compressed sources, the one LLM call with its raw output and time, the token ledger |
 | **History** | Every answer is saved: search, reopen, **follow up** ("still not draining") or delete |
 | **Memory** | "My appliances" (brand/model) learned from answers or added by hand; passed to the agent as context |

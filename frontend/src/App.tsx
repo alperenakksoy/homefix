@@ -11,11 +11,13 @@ import HelpLinks from "./components/HelpLinks";
 import HistoryView from "./components/HistoryView";
 import MemoryView from "./components/MemoryView";
 import Icon from "./components/Icon";
+import AssemblyView from "./components/AssemblyView";
 
-type View = "diagnose" | "history" | "memory";
+type View = "diagnose" | "assembly" | "history" | "memory";
 
 const NAV: { id: View; label: string; icon: string }[] = [
   { id: "diagnose", label: "Diagnose", icon: "search" },
+  { id: "assembly", label: "Assembly", icon: "hexkey" },
   { id: "history", label: "History", icon: "clock" },
   { id: "memory", label: "My appliances", icon: "house" },
 ];
@@ -103,7 +105,7 @@ export default function App() {
           <nav className="segmented" aria-label="Sections">
             {NAV.map((n) => (
               <button key={n.id} className={view === n.id ? "on" : ""} onClick={() => setView(n.id)} aria-current={view === n.id ? "page" : undefined}>
-                <Icon name={n.icon} size={16} /><span>{n.label}</span>
+                <Icon name={n.icon} size={16} /><span>{n.label}</span>{n.id === "assembly" && <i className="new-dot">New</i>}
               </button>
             ))}
             <a href="/architecture" target="_blank" rel="noopener noreferrer" title="Opens the live pipeline view in a new tab">
@@ -113,6 +115,9 @@ export default function App() {
         </div>
       </header>
 
+      {view === "assembly" && (
+        <main className="wide-main"><AssemblyView /></main>
+      )}
       {view === "history" && (
         <main className="single"><HistoryView categories={categories} onOpen={openFromHistory} onFollowUp={followUpFromHistory} /></main>
       )}
@@ -145,7 +150,8 @@ export default function App() {
             )}
             <ProblemForm text={text} onText={setText} image={image} onImage={setImage}
                          onSubmit={run} disabled={running} running={running}
-                         placeholder={followUp ? "What happened after trying those steps? e.g. still not draining" : undefined} />
+                         placeholder={followUp ? "What happened after trying those steps? e.g. still not draining" : undefined}
+                         category={category} onCategory={setCategory} />
           </div>
           <div>
             {error && <div className="card error" role="alert">Something went wrong: {error}</div>}

@@ -7,3 +7,6 @@ data/pages/
 data/manuals/
 data/homefix.db
 data/categories.json
+
+# IKEA assembly PDFs fetched on request (IKEA copyright: never commit or redistribute)
+data/ikea/

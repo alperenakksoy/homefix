@@ -92,8 +92,9 @@ def index_pages(client: QdrantClient, s: Settings, manual_id: str, brand: str, m
 
 
 def search_pages(client: QdrantClient, s: Settings, vector: List[float],
-                 appliance_type: Optional[str] = None, k: int = 5) -> list:
-    flt = models.Filter(must=[models.FieldCondition(key="appliance_type", match=models.MatchValue(value=appliance_type))]) \
-        if appliance_type else None
+                 appliance_type: Optional[str] = None, k: int = 5, manual_id: Optional[str] = None) -> list:
+    must = [models.FieldCondition(key=key, match=models.MatchValue(value=val))
+            for key, val in (("appliance_type", appliance_type), ("manual_id", manual_id)) if val]
+    flt = models.Filter(must=must) if must else None
     return client.query_points(s.page_images_collection, query=vector, using=V_CLIP,
                                query_filter=flt, limit=k, with_payload=True).points

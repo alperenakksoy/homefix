@@ -98,6 +98,8 @@ export interface DiagnoseResponse {
   help_links?: HelpLink[];
   /** llm = written by the model · extractive = model unavailable, manual sentences used · no_evidence = no model call */
   answer_mode?: "llm" | "extractive" | "no_evidence";
+  /** Device, brand or error code not covered by the indexed manuals (shown above the answer). */
+  coverage?: CoverageNote[];
   tokens?: { context: number; prompt: number; naive_top5_chunks: number; retrieved?: number; saved_pct: number };
 }
 
@@ -126,4 +128,19 @@ export interface Appliance {
   nickname: string;
   notes: string;
   learned: boolean;
+}
+
+/** "Searching 8 dishwasher manuals" / "No LG dishwasher manual here" (GET /suggest, and on answers). */
+export interface CoverageNote {
+  level: "ok" | "info" | "warn" | "missing";
+  text: string;
+  action?: { category: string };
+}
+
+/** A problem listed in the troubleshooting section of an indexed manual. */
+export interface Suggestion {
+  text: string;
+  appliance_type: string;
+  brands: string[];
+  manuals: number;
 }

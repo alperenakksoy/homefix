@@ -39,6 +39,13 @@ export default function DiagnosisCard({ result }: { result: DiagnoseResponse }) 
   return (
     <section className="card">
       <h2>Diagnosis</h2>
+      {result.coverage && result.coverage.length > 0 && (
+        <ul className="coverage answer-cov">
+          {result.coverage.map((n) => (
+            <li key={n.text} className={"cov " + n.level}><Icon name="warning" size={15} /><span>{n.text}</span></li>
+          ))}
+        </ul>
+      )}
       {result.safety_note && <div className="safety" role="note"><Icon name="warning" size={18} /><div><b>Safety first</b> {result.safety_note}</div></div>}
       <div className="summary">
         <h3>{result.diagnosis}</h3>

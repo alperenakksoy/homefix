@@ -1,0 +1,162 @@
+{
+  "name": "05 - Assembly: identify IKEA product",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "assembly-identify",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "w1",
+      "webhookId": "homefix-assembly-identify"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The photo from the page (multipart form, field \"image\") as base64.\nconst item = $input.first();\nconst bin = item.binary || {};\nconst key = Object.keys(bin).find(k => String(bin[k].mimeType || '').startsWith('image/'));\nif (!key) return [{ json: { error: 'Send a photo of the label (field \"image\").' } }];\nconst buf = await this.helpers.getBinaryDataBuffer(0, key);\nreturn [{ json: { image_b64: buf.toString('base64'), mime: bin[key].mimeType } }];\n"
+      },
+      "name": "Photo of the label",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "w2"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "groqApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'qwen/qwen3.8-27b', temperature: 0, max_tokens: 600, messages: [{ role: 'user', content: [{ type: 'text', text: \"This is a photo of an IKEA product label (the white sticker on a furniture part) or of IKEA packaging. Read it and reply with ONLY a JSON object: {\\\"article_number\\\": the 8-digit article number exactly as printed, e.g. 002.638.50 (S-numbers start with S), or null; \\\"product_name\\\": the product name in capitals, e.g. BILLY, or null; \\\"readable\\\": true if the text was readable}\" }, { type: 'image_url', image_url: { url: 'data:' + ($json.mime || 'image/jpeg') + ';base64,' + $json.image_b64 } } ] }] }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "name": "Read the label (vision LLM)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "w3",
+      "credentials": {
+        "groqApi": {
+          "id": "APEsaeBJEju9DcQc",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pull the article number out of the vision model's reply.\nconst r = $input.first().json;\nif (r.error && !r.choices) return [{ json: { article: null, product_name: null, error: String(r.error.message || r.error) } }];\nconst text = String((r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '').replace(/<think>[\\s\\S]*?<\\/think>/g, '');\nlet j = {};\ntry { j = JSON.parse(text.match(/\\{[\\s\\S]*\\}/)[0]); } catch (e) { /* fall back to a regex over the raw text */ }\nconst raw = String(j.article_number || text);\nconst m = raw.match(/(s)?\\s?(\\d{3})[.\\s-]?(\\d{3})[.\\s-]?(\\d{2})/i);\nconst article = m ? ((m[1] ? 's' : '') + m[2] + m[3] + m[4]) : null;\nreturn [{ json: { article, product_name: j.product_name || null, readable: j.readable !== false && !!article,\n                  model_output: text.slice(0, 300) } }];\n"
+      },
+      "name": "Article number",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "id": "w4"
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {}
+      },
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        0
+      ],
+      "id": "w5"
+    },
+    {
+      "parameters": {
+        "content": "## Assembly: identify an IKEA product from a photo\nThe page sends a photo of the white label on a furniture part. One vision-model call reads the **article number**; the HomeFix API then fetches the official assembly PDF for that number from ikea.com (`GET /assembly/<number>`) and indexes its pages with CLIP. Typing the number on the page skips this workflow (and the model call).",
+        "height": 200,
+        "width": 640,
+        "color": 7
+      },
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -260
+      ],
+      "id": "w6"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Photo of the label",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Photo of the label": {
+      "main": [
+        [
+          {
+            "node": "Read the label (vision LLM)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the label (vision LLM)": {
+      "main": [
+        [
+          {
+            "node": "Article number",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Article number": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

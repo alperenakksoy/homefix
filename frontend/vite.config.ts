@@ -15,9 +15,13 @@ export default defineConfig(({ mode }) => {
       // (cloudflared tunnel --url http://localhost:5173): allow its hostname.
       allowedHosts: [".trycloudflare.com"],
       proxy: {
-        // Categories + manuals (list/upload) live in the Python API, not n8n.
         // RAG stages + index stats (the "How it works" page calls them one by one)
         "/rag": { target: "http://localhost:8000" },
+        // IKEA assembly instructions (fetched and indexed by the Python API)
+        "/assembly": { target: "http://localhost:8000" },
+        // Live question suggestions + "which manuals will be searched" (Python API)
+        "/suggest": { target: "http://localhost:8000" },
+        // Categories + manuals (list/upload) live in the Python API, not n8n.
         "/api/categories": { target: "http://localhost:8000", rewrite: (p) => p.replace(/^\/api/, "") },
         "/api/manuals": { target: "http://localhost:8000", rewrite: (p) => p.replace(/^\/api/, "") },
         "/api/history": { target: "http://localhost:8000", rewrite: (p) => p.replace(/^\/api/, "") },

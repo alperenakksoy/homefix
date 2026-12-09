@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { suggest } from "../api/client";
+import type { CoverageNote, Suggestion } from "../api/types";
 import Icon from "./Icon";
 
 interface Props {
@@ -10,16 +12,13 @@ interface Props {
   disabled: boolean;
   running: boolean;
   placeholder?: string;
+  category: string | null;
+  onCategory: (id: string) => void;
 }
 
-// One click fills the box: helps first-time users see what a good question looks like.
-const EXAMPLES = [
-  "My Bosch washer shows E18 and there is still water inside",
-  "My Samsung fridge is warm but the freezer still works",
-  "My dishwasher won't drain and smells bad",
-];
+const NOTE_ICON: Record<CoverageNote["level"], string> = { ok: "check", info: "database", warn: "warning", missing: "warning" };
 
-export default function ProblemForm({ text, onText, image, onImage, onSubmit, disabled, running, placeholder }: Props) {
+export default function ProblemForm({ text, onText, image, onImage, onSubmit, disabled, running, placeholder, category, onCategory }: Props) {
   // Turn the chosen File into a temporary URL so we can preview it in <img>.
   const [preview, setPreview] = useState<string | null>(null);
   useEffect(() => {
@@ -29,22 +28,61 @@ export default function ProblemForm({ text, onText, image, onImage, onSubmit, di
     return () => URL.revokeObjectURL(url);   // cleanup: free memory when image changes
   }, [image]);
 
+  // Live suggestions + coverage, 180 ms after the user stops typing (older requests are cancelled).
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [notes, setNotes] = useState<CoverageNote[]>([]);
+  useEffect(() => {
+    const ctl = new AbortController();
+    const t = setTimeout(() => {
+      suggest(text, category, ctl.signal)
+        .then((r) => { setSuggestions(r.suggestions); setNotes(r.coverage); })
+        .catch(() => { /* aborted or offline: keep the last ones */ });
+    }, 180);
+    return () => { clearTimeout(t); ctl.abort(); };
+  }, [text, category]);
+
   const canSubmit = !disabled && text.trim() !== "";
+  const typing = text.trim().length > 0;
+  const pick = (s: Suggestion) => {
+    const brand = s.brands.length === 1 ? `${s.brands[0]} ` : "";
+    onText(`${brand}${s.text}`.trim());
+    if (!category) onCategory(s.appliance_type);
+  };
 
   return (
     <section className="card">
       <h2><span className="step-n">2</span>Describe the problem</h2>
       <label htmlFor="q">What is happening? Mention the brand and any error code on the display.</label>
       <textarea id="q" value={text} onChange={(e) => onText(e.target.value)}
-                placeholder={placeholder ?? "e.g. My Bosch washer shows E18 and there is still water inside"}
+                placeholder={placeholder ?? "e.g. My Bosch dishwasher shows E:21-30"}
                 onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && canSubmit) onSubmit(); }} />
 
-      <div className="chips" aria-label="Example questions">
-        <span className="meta">Examples</span>
-        {EXAMPLES.map((ex) => (
-          <button key={ex} type="button" className="chip" onClick={() => onText(ex)}>{ex}</button>
-        ))}
-      </div>
+      {notes.length > 0 && (
+        <ul className="coverage" aria-live="polite">
+          {notes.map((n) => (
+            <li key={n.text} className={"cov " + n.level}>
+              <Icon name={NOTE_ICON[n.level]} size={15} />
+              <span>{n.text}</span>
+              {n.action && <button type="button" className="link" onClick={() => onCategory(n.action!.category)}>Switch</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {suggestions.length > 0 && (
+        <div className="suggest">
+          <div className="meta">{typing ? "Matching problems in your manuals" : category ? "Questions your manuals can answer" : "Try one of these"}</div>
+          <div className="suggest-list">
+            {suggestions.map((s) => (
+              <button key={s.text} type="button" className="suggestion" onClick={() => pick(s)}>
+                <Icon name="search" size={14} />
+                <span>{s.text}</span>
+                <small>{s.brands.slice(0, 2).join(", ")}{s.manuals > 1 ? ` · ${s.manuals} manuals` : ""}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* capture="environment" opens the rear camera on phones */}
       <label className="photo-pick" htmlFor="photo">

@@ -249,6 +249,12 @@ class AnswerIn(BaseModel):
 def rag_answer(inp: AnswerIn) -> dict:
     t0 = time.perf_counter()
     res = build_response(inp.state, inp.llm_text, inp.llm_error, inp.llm_skipped)
+    q = inp.state.get("query") or {}
+    try:   # tell the user when the device/brand/code isn't covered by the manuals here
+        res["coverage"] = [n for n in coverage_notes(q.get("question", ""), q.get("appliance_type"))
+                           if n["level"] in ("warn", "missing")]
+    except Exception:
+        res["coverage"] = []
     bus.publish(inp.state.get("run_id", "?"), "answer",
                 {"response": res, "llm_text": inp.llm_text, "llm_error": inp.llm_error, "llm_skipped": inp.llm_skipped},
                 _elapsed(t0))
@@ -371,6 +377,40 @@ def list_categories() -> list:
     return cats
 
 
+# --------------------------------------------------------------------------- #
+# Live suggestions + coverage (src/homefix/suggest.py)
+# --------------------------------------------------------------------------- #
+from homefix import suggest as sug
+
+
+@lru_cache(maxsize=1)
+def suggestion_bank() -> dict:
+    """Symptoms and error codes from every indexed manual (cached; cleared when a manual is added)."""
+    chunks, off = [], None
+    while True:
+        pts, off = client.scroll(s.manuals_collection, limit=1000, offset=off, with_vectors=False,
+                                 with_payload=["manual_id", "brand", "appliance_type", "text", "section_path", "error_codes"])
+        chunks += [p.payload or {} for p in pts]
+        if off is None:
+            return sug.build_bank(chunks)
+
+
+@lru_cache(maxsize=1)
+def manuals_cached() -> tuple:
+    return tuple(_all_manuals())
+
+
+def coverage_notes(q: str, category: Optional[str]) -> list:
+    return sug.coverage(list(manuals_cached()), list_categories(), q, _clean(category), suggestion_bank()["codes"])
+
+
+@app.get("/suggest")
+def suggest_endpoint(q: str = "", category: Optional[str] = None) -> dict:
+    """As the user types: questions the manuals can answer, and what will (not) be searched."""
+    cat = _clean(category)
+    return {"suggestions": sug.suggestions(suggestion_bank(), q, cat), "coverage": coverage_notes(q, cat)}
+
+
 @app.post("/manuals")
 def upload_manual(file: UploadFile = File(...), brand: str = Form(""), model: str = Form(""),
                   category: str = Form(""), new_category: str = Form("")) -> dict:
@@ -406,6 +446,8 @@ def upload_manual(file: UploadFile = File(...), brand: str = Form(""), model: st
                        build_page_embedder(s.page_embedder))
         known_brands.cache_clear()          # a new brand may have arrived
         index_stats.cache_clear()
+        suggestion_bank.cache_clear()
+        manuals_cached.cache_clear()
     except Exception as e:
         raise HTTPException(500, f"Could not read this PDF: {e}")
     if r["chunks"] == 0:
@@ -462,6 +504,53 @@ def search_images(req: ImageSearchRequest) -> dict:
     if req.include_top_image and best:
         out["top_page_b64"] = vision.page_jpeg_b64(best[0]["hit"].payload["image_path"])
     return out
+
+
+# --------------------------------------------------------------------------- #
+# Assembly: IKEA instructions by article number (src/homefix/ikea.py)
+# --------------------------------------------------------------------------- #
+from homefix import ikea
+
+
+def _article(ref: str) -> str:
+    art = ikea.parse_article(ref)
+    if not art:
+        raise HTTPException(400, "That doesn't look like an IKEA article number (8 digits, e.g. 002.638.50).")
+    return art
+
+
+@app.get("/assembly")
+def assembly_list() -> list:
+    """Products whose instructions were already fetched on this machine."""
+    return ikea.list_cached(s)
+
+
+@app.get("/assembly/{ref}")
+def assembly_get(ref: str) -> dict:
+    """Fetch (first time) or load the instructions for an article number or IKEA product URL."""
+    try:
+        return ikea.ensure_manual(client, s, _article(ref))
+    except ikea.IkeaError as e:
+        raise HTTPException(404, str(e))
+    except OSError as e:
+        raise HTTPException(502, f"Could not reach ikea.com: {e}")
+
+
+class MatchIn(BaseModel):
+    image_b64: Optional[str] = None
+    query: Optional[str] = None
+    k: int = 3
+
+
+@app.post("/assembly/{ref}/match")
+def assembly_match(ref: str, req: MatchIn) -> dict:
+    """Photo of where you are (or a description) -> the instruction pages that look like it (CLIP)."""
+    from homefix import vision
+    try:
+        img = vision.decode_image(req.image_b64) if req.image_b64 else None
+        return {"results": ikea.match(client, s, _article(ref), img, req.query, req.k)}
+    except ikea.IkeaError as e:
+        raise HTTPException(400, str(e))
 
 
 # --------------------------------------------------------------------------- #

@@ -36,6 +36,8 @@ const PATHS: Record<string, JSX.Element> = {
   cpu: <><rect x="7" y="7" width="10" height="10" rx="2" /><path d="M10 3.5V7M14 3.5V7M10 17v3.5M14 17v3.5M3.5 10H7M3.5 14H7M17 10h3.5M17 14h3.5" /></>,
   question: <><path d="M4.5 5h15v11H10l-5.5 4z" /><path d="M10.3 9.2a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.9.7-.9 1.3M12 14h.01" /></>,
   answer: <><path d="M4.5 5h15v11H10l-5.5 4z" /><path d="M8.5 10.5 11 13l4.5-4.5" /></>,
+  hexkey: <path d="M7 3.5h3.2v11.8a1.6 1.6 0 0 0 1.6 1.6h8.7v3.6H11a4 4 0 0 1-4-4z" />,
+  shelf: <><rect x="5" y="3" width="14" height="18" rx="1.5" /><path d="M5 9h14M5 15h14M8.5 6h2M8.5 12h4M8.5 18h3" /></>,
   scissors: <><circle cx="6.5" cy="7" r="2.5" /><circle cx="6.5" cy="17" r="2.5" /><path d="M8.6 8.4 20 17M8.6 15.6 20 7" /></>,
 };
 
