@@ -1,19 +1,21 @@
 /** IKEA assembly instructions: fetched by article number (Python API) or read from a label photo (n8n). */
 import { shrinkImage, userId } from "./client";
 
-export interface AssemblyPage { n: number; kind: "cover" | "safety" | "step" | "blank"; set?: "assembly" | "disassembly"; image_url: string }
+export interface AssemblyPage { n: number; kind: "cover" | "safety" | "step" | "blank"; set?: "assembly" | "disassembly"; image_url: string; thumb_url?: string }
 export interface AssemblyDoc { group: string; header: string; label: string; url: string }
 export interface AssemblyManual {
   id: string; article: string; article_display: string; title: string; image: string | null; url: string;
   pdfs: string[]; pages: AssemblyPage[]; step_pages: number; disassembly_pages?: number; text_chars_on_step_pages: number;
   documents?: AssemblyDoc[]; videos?: string[];
+  /** Background work after the pages are shown: CLIP vectors ("Where am I?"), then text for the chat. */
+  indexing?: boolean; photo_search?: boolean;
   good_to_know?: { name: string; text: string }[]; care?: string[]; materials?: { part: string; material: string }[];
   safety?: string[]; packages?: { name: string; type: string; quantity: number; measurements: Record<string, string> }[];
 }
 /** A product this user enrolled (GET/POST /furniture). */
 export interface Furniture { id: string; article: string; title: string; image: string | null; room: string; nickname: string }
 export type AssemblySummary = Pick<AssemblyManual, "id" | "article" | "article_display" | "title" | "image" | "url" | "step_pages">;
-export interface PageMatch { n: number; similarity: number; image_url: string }
+export interface PageMatch { n: number; similarity: number; image_url: string; thumb_url?: string }
 
 async function json<T>(r: Response, what: string): Promise<T> {
   if (!r.ok) {

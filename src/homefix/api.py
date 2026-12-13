@@ -24,7 +24,7 @@ import uuid
 from functools import lru_cache
 from typing import List, Optional
 
-from fastapi import Body, FastAPI
+from fastapi import Body, FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from qdrant_client import QdrantClient
@@ -60,9 +60,28 @@ def known_brands() -> tuple:
         return ()
 
 
+# --------------------------------------------------------------------------- #
+# Basic limits for when the app is shared (Cloudflare link): a small in-memory rate limiter per visitor.
+# Behind the tunnel every request comes from localhost, so the visitor is taken from Cloudflare's header.
+# --------------------------------------------------------------------------- #
+from homefix.limits import Limiter, RateLimited
+from homefix.limits import visitor as _visitor
+
+_limiter = Limiter()
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
+
+def rate_limit(request: Optional[Request], bucket: str, limit: int, window_s: int = 600) -> None:
+    who = _visitor(request.headers, request.client.host if request.client else None) if request else "local"
+    try:
+        _limiter.hit(bucket, who, limit, window_s)
+    except RateLimited as e:
+        raise HTTPException(429, str(e))
+
+
 @app.get("/health")
 def health() -> dict:
-    return {"ok": True, "manuals": s.manuals_collection, "text_embedder": s.text_embedder,
+    return {"ok": True, "version": "1.0.0", "manuals": s.manuals_collection, "text_embedder": s.text_embedder,
             "sparse": s.sparse_encoder, "reranker": s.reranker, "context_tokens": s.context_tokens}
 
 
@@ -419,9 +438,10 @@ def suggest_endpoint(q: str = "", category: Optional[str] = None) -> dict:
 
 
 @app.post("/manuals")
-def upload_manual(file: UploadFile = File(...), brand: str = Form(""), model: str = Form(""),
+def upload_manual(request: Request, file: UploadFile = File(...), brand: str = Form(""), model: str = Form(""),
                   category: str = Form(""), new_category: str = Form("")) -> dict:
     """Upload a PDF manual into an existing category, or create a new category with it."""
+    rate_limit(request, "upload", 5)
     if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(400, "Please upload a PDF file.")
     if new_category.strip():
@@ -443,6 +463,9 @@ def upload_manual(file: UploadFile = File(...), brand: str = Form(""), model: st
     pdf = UPLOAD_DIR / f"{manual_id}.pdf"
     with open(pdf, "wb") as f:
         shutil.copyfileobj(file.file, f)
+    if pdf.stat().st_size > MAX_UPLOAD_BYTES:
+        pdf.unlink()
+        raise HTTPException(413, f"That PDF is larger than {MAX_UPLOAD_BYTES // 2**20} MB.")
     if pdf.read_bytes()[:5] != b"%PDF-":
         pdf.unlink()
         raise HTTPException(400, "That file is not a valid PDF.")
@@ -544,29 +567,32 @@ def assembly_list() -> list:
     return ikea.list_cached(s)
 
 
-def _ikea_manual(ref: str) -> dict:
+def _ikea_manual(ref: str, request: Optional[Request] = None) -> dict:
     """Fetch (first time) or load everything IKEA publishes for an article number, a product URL,
     or instruction PDF link(s)."""
     r = _parse_ref(ref)
     if not r.get("pdfs"):                      # a number we only know from PDF links pasted earlier
         r["key"] = ikea.alias(s, r["key"]) or r["key"]
+    if not ikea.cached(s, r["key"]):           # only NEW fetches from ikea.com count
+        rate_limit(request, "ikea-fetch", 10)
+    def refresh_caches():                  # new text chunks / a new "furniture" category
+        for cache in (known_brands, index_stats, suggestion_bank, manuals_cached):
+            cache.cache_clear()
     try:
-        m = ikea.ensure_manual(client, s, r["key"], pdfs=r.get("pdfs"))
+        m = ikea.ensure_manual(client, s, r["key"], pdfs=r.get("pdfs"), on_indexed=refresh_caches)
         if r.get("alias"):
             ikea.remember_alias(s, r["alias"], r["key"])
     except ikea.IkeaError as e:
         raise HTTPException(404, str(e))
     except OSError as e:
         raise HTTPException(502, f"Could not reach ikea.com: {e}")
-    if m.pop("new", False):          # new text chunks / a new "furniture" category: refresh what depends on the index
-        for cache in (known_brands, index_stats, suggestion_bank, manuals_cached):
-            cache.cache_clear()
+    m.pop("new", None)
     return m
 
 
 @app.get("/assembly/{ref:path}")          # :path, so a pasted PDF/product link (with slashes) works too
-def assembly_get(ref: str) -> dict:
-    return _ikea_manual(ref)
+def assembly_get(ref: str, request: Request) -> dict:
+    return _ikea_manual(ref, request)
 
 
 class MatchIn(BaseModel):
@@ -668,9 +694,9 @@ def furniture_list(user_id: str) -> list:
 
 
 @app.post("/furniture")
-def furniture_add(f: FurnitureIn) -> dict:
+def furniture_add(f: FurnitureIn, request: Request) -> dict:
     """Enrol a product by link or number: fetches and indexes everything IKEA publishes for it."""
-    m = _ikea_manual(f.ref)
+    m = _ikea_manual(f.ref, request)
     fid = store.add_furniture(_uid(f.user_id), m["article"], m["title"], m.get("image"), f.room, f.nickname)
     return {**ikea.summary(m), "manual_id": m["id"], "id": fid}   # id = this enrolment (for delete)
 

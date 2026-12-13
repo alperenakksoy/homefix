@@ -259,7 +259,7 @@ add(f"""<section class="cover">
 <p class="sub">A multimodal RAG system for home-appliance repair and furniture assembly. How it works, how the code and the n8n
 workflows are built, how to run it, how to share it, and how to teach it.</p>
 <div class="cover-meta"><div><b>Repository</b>gitlab.hsrw.eu/29796/homefix_murag_project</div>
-<div><b>Branch</b>feature/multimodal-agent</div><div><b>Code version</b>{COMMIT}</div></div>
+<div><b>Branch</b>feature/multimodal-agent</div><div><b>Version</b>1.0.0 · {COMMIT}</div></div>
 {img("s11-arch-top", "The live architecture page: a real question flowing through the pipeline.")}
 </section>""")
 
@@ -306,6 +306,13 @@ holds, and switch. The same data appears there.</p>
 <li>The data lives on the server (SQLite file <code>data/homefix.db</code>), so the server must be running; clearing the browser only loses the key, not the data.</li>
 <li>The live architecture page uses a <i>separate</i> random id, so showing “You / Someone else” never reveals anyone's personal key.</li></ul>
 </div><div>{img("s20-key", "The key menu: copy your key, or check and use one from another device.", "88%")}</div></div>
+</section>""")
+add(f"""<section><h3>On a phone</h3>
+<p>The same page adapts to phones: the sections move to an iOS-style <b>tab bar</b> at the bottom, the key menu opens as a bottom
+sheet, inputs use 16 px text (smaller text makes iPhones zoom in), and every button is at least ~40 px tall. The instruction
+viewer loads small thumbnails (≈8 KB instead of ≈200 KB per page). On an iPhone, <i>Share → Add to Home Screen</i> installs HomeFix
+with its own icon.</p>
+{img("s21-phones", "390 × 844 (iPhone): Diagnose, scrolled suggestions, the key sheet, and the instruction viewer.")}
 </section>""")
 
 # ---- 2 architecture
@@ -486,6 +493,8 @@ care), good-to-know notes, materials, care, safety, packaging. Falls back to GB,
 <li><b>Index.</b> Drawings → page images → CLIP (cover, safety and blank pages detected and skipped). Care PDFs and product facts → text
 chunks, so the Diagnose chat can answer “how do I clean my BILLY?” with a citation.</li>
 <li><b>Use.</b> Viewer (Assemble / Take apart), <b>Where am I?</b> (photo → 3 closest pages), My furniture per user.</li>
+<li><b>Fast first open.</b> The viewer appears as soon as the pages are rendered (≈6 s for FAXÄLVEN, 8 PDFs and 84 pages, instead
+of 42 s); photo search and the text index for the chat are built in the background and switch on by themselves.</li>
 </ol>
 <div class="callout warn"><b>Playing by IKEA's rules.</b> robots.txt forbids <code>/search/</code> on ikea.com and everything on
 <code>web-api.ikea.com</code> (which the second-hand marketplace uses). HomeFix only opens product pages and the PDF files they link,
@@ -545,17 +554,15 @@ npm install && cd ..""", "bash", "Terminal") + """
 <li>Import <code>n8n/workflows/04-diagnose-rag.json</code> and <code>05-assembly-identify.json</code>; select your Groq credential in the
 Groq nodes; toggle both <b>Active</b> (and keep 02 inactive).</li>
 </ol>
-<h3>Every time: start it (three terminals)</h3>""" + code("""# Terminal 1 — Docker must be running
-docker compose up -d
-
-# Terminal 2 — the Python API (keep open)
-source .venv/bin/activate
-uvicorn homefix.api:app --host 0.0.0.0 --port 8000 --app-dir src \\
-        --reload --reload-dir src --timeout-graceful-shutdown 3
-
-# Terminal 3 — the page (keep open)
-cd frontend && npm run dev               # http://localhost:5173""", "bash", "Terminal") + """
-<h3>Check that it works</h3>""" + code("""curl localhost:8000/health                                  # {"ok": true, ...}
+<h3>Every time: one command</h3>""" + code("""./homefix.sh start      # Docker (Qdrant + n8n), API :8000, page :5173 — in the background
+./homefix.sh status     # every part, plus: are n8n workflows 04 and 05 active? is 02 off?
+./homefix.sh restart    # after changing the code
+./homefix.sh stop       # stop API + page   (stop --all: also the Docker containers)
+./homefix.sh logs       # follow .run/api.log and .run/web.log""", "bash", "Terminal") + """
+<p class="note">The script works on macOS and Linux (Windows: WSL or Git Bash). By hand it is three terminals:
+<code>docker compose up -d</code>; <code>uvicorn homefix.api:app --host 0.0.0.0 --port 8000 --app-dir src --timeout-graceful-shutdown 3</code>;
+<code>cd frontend &amp;&amp; npm run dev</code>.</p>
+""" + """<h3>Check that it works</h3>""" + code("""curl localhost:8000/health                                  # {"ok": true, ...}
 curl -X POST localhost:5678/webhook/diagnose \\
      -F "text=My Bosch dishwasher shows E:21-30" -F "appliance_type=dishwasher"
 open http://localhost:5173               # the app
@@ -568,8 +575,8 @@ add("""<section><p class="eyebrow">9</p><h2>Share it with Cloudflare</h2>
 <p class="lead">A Cloudflare Tunnel gives your laptop's <code>:5173</code> a public <b>https</b> address without opening ports on your router.
 Because Vite already forwards everything (API, n8n, page images), one tunnel shares the whole system.</p>
 <h3>Quick tunnel: a temporary link (no account)</h3>""" + code("""brew install cloudflared                 # Windows: winget install Cloudflare.cloudflared
-cloudflared tunnel --url http://localhost:5173
-# prints:  https://<random-words>.trycloudflare.com   ← send this to your team""", "bash", "Terminal 4") + """
+./homefix.sh share       # = cloudflared tunnel --url http://localhost:5173 (+ keeps the Mac awake)
+# prints:  https://<random-words>.trycloudflare.com   ← send this to your team""", "bash", "Terminal") + """
 <p><code>frontend/vite.config.ts</code> already allows <code>*.trycloudflare.com</code> (<code>server.allowedHosts</code>); without that,
 Vite answers “Blocked request”.</p>
 <div class="callout warn"><b>When does the link stop working?</b> Whenever any of these stops: the laptop (sleep or shutdown), Docker
@@ -597,7 +604,8 @@ Cloudflare's current documentation; the dashboard flow changes from time to time
 <table><thead><tr><th>Topic</th><th>What happens</th></tr></thead><tbody>
 <tr><td>Groq quota</td><td>Everyone uses <i>your</i> key: 8,000 tokens/minute and 1,000 requests/day on the free tier, about 7 questions a minute
 for the whole group. Over the limit, answers fall back to the manual's own sentences.</td></tr>
-<tr><td>Uploads</td><td>Anyone with the link can upload manuals and enrol furniture. Share only with the group.</td></tr>
+<tr><td>Uploads</td><td>Anyone with the link can upload manuals and enrol furniture. Built-in limits: PDFs up to 50 MB, and per visitor
+5 uploads and 10 new IKEA fetches per 10 minutes (opening saved products is free). Share only with the group.</td></tr>
 <tr><td>History</td><td>Per browser (anonymous id); people don't see each other's history.</td></tr>
 <tr><td>Live page</td><td>Through the tunnel it polls once a second (the tunnel buffers streams): up to 1 s behind.</td></tr>
 <tr><td>Always on</td><td>For a link that works when your laptop is off, the stack must run on a server (a university VM or a cloud
@@ -607,17 +615,17 @@ VM with Docker): next step for the project.</td></tr>
 
 # ---- 10 results
 add(f"""<section><p class="eyebrow">10</p><h2>Measured results</h2>
-<p class="lead"><code>scripts/eval_rag.py</code>: 19 answerable questions (6 by error code, 13 in plain words) + 4 out of scope. Gold pages
+<p class="lead"><code>scripts/eval_rag.py</code>: 21 answerable questions (8 by error code, 2 of them the code alone, 13 in plain words) + 4 out of scope. Gold pages
 are computed from error-code payloads or the wording of the troubleshooting entry, not hand-picked. Each row adds one thing.</p>
 {md_table(eval_table)}
 <ul class="facts">
 <li>Hit@1 = the first result is a correct page; MRR = 1/rank of the first correct page, averaged.</li>
 <li>Neither keywords nor meaning alone are enough; fused they beat both; the error-code lane solves the rest.</li>
 <li>Tokens sent to the LLM: median ~300 instead of ~1,200 for five whole chunks (≈ 80% fewer). A full request is 260–640 input tokens.</li>
-<li>The compressed context still contains a correct page for 19/19 questions; 4/4 out-of-scope questions stop before the LLM.</li>
+<li>The compressed context still contains a correct page for 21/21 questions; 4/4 out-of-scope questions stop before the LLM.</li>
 <li>Machine: the whole stack uses about 2 GB of RAM; retrieval + rerank + compression ≈ 1–2 s on a laptop CPU.</li>
 </ul>
-<div class="callout warn"><b>Honest caveats.</b> 19 questions is a small set, and thresholds were chosen on the same set: the numbers are
+<div class="callout warn"><b>Honest caveats.</b> 21 questions is a small set, and thresholds were chosen on the same set: the numbers are
 optimistic. Next: a held-out set written by someone who hasn't seen the manuals, and checking that the <i>steps</i> are right, not only
 the retrieved pages.</div>
 </section>""")
@@ -634,6 +642,9 @@ add("""<section><p class="eyebrow">11</p><h2>Troubleshooting</h2>
 <tr><td>“IKEA has no product page … (checked DE, GB, US, NL, SE)”</td><td>Discontinued product or a part number</td><td>Paste the instruction PDF links instead.</td></tr>
 <tr><td>“No IKEA product page …” but you have the PDF</td><td>The number has no product page (discontinued)</td><td>Paste the PDF link(s) and the number together once.</td></tr>
 <tr><td>A second-hand IKEA link is refused</td><td><code>web-api.ikea.com</code> forbids automated access</td><td>Copy the listing's “Assembly instructions” PDF link.</td></tr>
+<tr><td><code>./homefix.sh status</code> shows a workflow ✗</td><td>Workflow not imported/active, or 02 still active</td><td>Import 04/05 in n8n, select your Groq credential, activate; deactivate 02.</td></tr>
+<tr><td>“Too many requests: please wait …”</td><td>Per-visitor limit for uploads / new IKEA fetches</td><td>Wait the time shown; saved products still open.</td></tr>
+<tr><td>A question that is only an error code finds nothing</td><td>(fixed in 1.0) the code lane ranked by keywords</td><td>Update to 1.0: the code lane ranks by meaning.</td></tr>
 <tr><td>“Port 8000 already in use”</td><td>An old API process</td><td><code>lsof -i :8000</code>, stop it.</td></tr>
 <tr><td>A question finds nothing</td><td>No manual for that device or brand</td><td>The coverage notes say so; add the manual (Others → upload PDF).</td></tr>
 </tbody></table>
@@ -691,7 +702,9 @@ add("""<section><p class="eyebrow">13</p><h2>Reference</h2>
 <tr><td>n8n/workflows/</td><td>04-diagnose-rag.json, 05-assembly-identify.json (02 = older agent version)</td></tr>
 <tr><td>frontend/src/</td><td>App.tsx, components/ (ArchitecturePage, AssemblyView, ProblemForm, …), api/</td></tr>
 <tr><td>scripts/</td><td>ingest_catalog.py, reindex.py, eval_rag.py, check_workflows.py, …</td></tr>
-<tr><td>docs/</td><td>RAG_PIPELINE.md, EVAL_RESULTS.md, this guide</td></tr>
+<tr><td>homefix.sh</td><td>start / status / share / restart / stop / logs</td></tr>
+<tr><td>requirements.lock</td><td>exact Python versions 1.0 was tested with; Docker images pinned in docker-compose.yml</td></tr>
+<tr><td>docs/</td><td>RAG_PIPELINE.md, EVAL_RESULTS.md, CHANGELOG.md, this guide</td></tr>
 </tbody></table>
 <h3>Glossary</h3>
 <dl class="gloss">

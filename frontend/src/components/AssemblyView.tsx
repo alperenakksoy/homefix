@@ -133,6 +133,7 @@ export default function AssemblyView({ onAsk }: { onAsk: (text: string) => void 
         </>
       )}
 
+      {manual && <IndexingWatcher manual={manual} onUpdate={setManual} />}
       {manual && <ManualViewer m={manual} onAsk={onAsk} onClose={() => { setManual(null); setLabelNote(null); refreshMine(); }} />}
     </div>
   );
@@ -205,7 +206,7 @@ function ManualViewer({ m, onClose, onAsk }: { m: AssemblyManual; onClose: () =>
           {m.image && <img src={m.image} alt="" />}
           <div>
             <h1>{m.title.split(",")[0]}</h1>
-            <p>{m.title.split(",").slice(1).join(",").trim()} · <span className="mono">{m.article_display}</span></p>
+            <p>{m.title.split(",").slice(1).join(",").trim() && <>{m.title.split(",").slice(1).join(",").trim()} · </>}<span className="mono">{m.article_display}</span></p>
             <div className="product-links">
               <a href={m.url} target="_blank" rel="noopener noreferrer">Product page <Icon name="external" size={12} /></a>
               {m.pdfs.map((u, k) => <a key={u} href={u} target="_blank" rel="noopener noreferrer">Official PDF{m.pdfs.length > 1 ? ` ${k + 1}` : ""} <Icon name="external" size={12} /></a>)}
@@ -228,6 +229,7 @@ function ManualViewer({ m, onClose, onAsk }: { m: AssemblyManual; onClose: () =>
       )}
 
       <div className="viewer-grid">
+        <div className="stage-col">
         <section className="stage-card">
           <div className="stage-bar">
             <button className="round" onClick={() => setI((x) => Math.max(0, x - 1))} disabled={i === 0} aria-label="Previous page">
@@ -241,15 +243,26 @@ function ManualViewer({ m, onClose, onAsk }: { m: AssemblyManual; onClose: () =>
           {page && <img key={page.n} className="sheet" src={page.image_url} alt={`Instruction page ${page.n}`} />}
           <div className="progress"><i style={{ width: `${((i + 1) / order.length) * 100}%` }} /></div>
         </section>
+        <div className="strip" ref={strip}>
+          {order.map((p, k) => (
+            <button key={p.n} className={"thumb-step" + (k === i ? " on" : "") + (matches?.some((x) => x.n === p.n) ? " hit" : "")} onClick={() => setI(k)}>
+              <img src={p.thumb_url ?? p.image_url} alt="" loading="lazy" /><span>{k + 1}</span>
+            </button>
+          ))}
+        </div>
+        </div>
 
         <aside className="side">
           <section className="card">
             <h2><Icon name="camera" size={18} /> Where am I?</h2>
             <p className="meta">Halfway through and lost? Take a photo of the piece as it is now. HomeFix compares it with every drawing
               in this manual and shows the closest pages.</p>
-            <label className="photo-pick" htmlFor="where-photo">
+            {m.photo_search === false && (
+              <p className="meta preparing"><span className="spinner" /> Preparing photo search for these {m.step_pages} pages…</p>
+            )}
+            <label className={"photo-pick" + (m.photo_search === false ? " disabled" : "")} htmlFor="where-photo">
               <Icon name="image" size={18} /><span>{matching ? "Comparing…" : "Upload a photo"}</span>
-              <input id="where-photo" type="file" accept="image/*" capture="environment" disabled={matching}
+              <input id="where-photo" type="file" accept="image/*" capture="environment" disabled={matching || m.photo_search === false}
                      onChange={(e) => { const f = e.target.files?.[0]; if (f) findPlace(f); e.target.value = ""; }} />
             </label>
             {matchError && <p className="form-error">{matchError}</p>}
@@ -258,7 +271,7 @@ function ManualViewer({ m, onClose, onAsk }: { m: AssemblyManual; onClose: () =>
                 <div className="match-list">
                   {matches.map((x, k) => (
                     <button key={x.n} className={"match" + (page?.n === x.n ? " on" : "")} onClick={() => goTo(x.n)}>
-                      <img src={x.image_url} alt="" /><span>{k === 0 ? "Closest" : `#${k + 1}`}<small>page {x.n} · {Math.round(x.similarity * 100)}%</small></span>
+                      <img src={x.thumb_url ?? x.image_url} alt="" /><span>{k === 0 ? "Closest" : `#${k + 1}`}<small>page {x.n} · {Math.round(x.similarity * 100)}%</small></span>
                     </button>
                   ))}
                 </div>
@@ -276,14 +289,6 @@ function ManualViewer({ m, onClose, onAsk }: { m: AssemblyManual; onClose: () =>
             <a className="link" href={safety[0].image_url} target="_blank" rel="noopener noreferrer"><Icon name="warning" size={14} /> Safety information (wall anchoring)</a>
           )}
         </aside>
-      </div>
-
-      <div className="strip" ref={strip}>
-        {order.map((p, k) => (
-          <button key={p.n} className={"thumb-step" + (k === i ? " on" : "") + (matches?.some((x) => x.n === p.n) ? " hit" : "")} onClick={() => setI(k)}>
-            <img src={p.image_url} alt="" loading="lazy" /><span>{k + 1}</span>
-          </button>
-        ))}
       </div>
     </div>
   );
@@ -315,9 +320,25 @@ function ProductFacts({ m, onAsk }: { m: AssemblyManual; onAsk: (text: string) =
           ))}
         </div>
       )}
+      {m.indexing && <p className="meta preparing"><span className="spinner" /> Reading the care documents so you can ask about them…</p>}
       <button className="btn ghost small ask-btn" onClick={() => onAsk(`My IKEA ${name}: `)}>
         <Icon name="search" size={14} /> Ask HomeFix about the {name}
       </button>
     </section>
   );
+}
+
+/** While IKEA's documents are indexed in the background, re-check every 2 s (photo search, then the chat). */
+function IndexingWatcher({ manual, onUpdate }: { manual: AssemblyManual; onUpdate: (m: AssemblyManual) => void }) {
+  useEffect(() => {
+    if (!manual.indexing) return;
+    const t = setTimeout(() => {
+      getAssembly(manual.article).then((m) => {
+        if (m.indexing !== manual.indexing || m.photo_search !== manual.photo_search) onUpdate(m);
+        else onUpdate({ ...manual });            // same state: schedule the next check
+      }).catch(() => {});
+    }, 2000);
+    return () => clearTimeout(t);
+  }, [manual, onUpdate]);
+  return null;
 }

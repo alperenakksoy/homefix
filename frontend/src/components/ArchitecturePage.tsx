@@ -209,7 +209,7 @@ export default function ArchitecturePage() {
           <a className="wordmark" href="/"><Icon name="wrench" size={18} /> HomeFix</a>
           <span className="crumb">Architecture</span>
           <span className={"live " + conn}><i />{conn === "live" ? "Live" : conn === "connecting" ? "Connecting…" : "Reconnecting…"}</span>
-          <a className="button subtle" href="/" target="_blank" rel="noopener noreferrer">Open the app <Icon name="external" size={14} /></a>
+          <a className="button subtle" href="/" target="_blank" rel="noopener noreferrer"><span>Open the app</span> <Icon name="external" size={14} /></a>
         </div>
       </header>
 

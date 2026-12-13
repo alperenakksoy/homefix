@@ -138,7 +138,9 @@ def analyze(text: str, category: Optional[str] = None, photo: Optional[dict] = N
         {w for ws in APPLIANCE_WORDS.get(appliance or "", []) for w in ws.lower().split()}
     words = [w for w in re.findall(r"[A-Za-z0-9:\-']+", topic)
              if w.lower() not in drop and not find_error_codes(w) and len(w) > 1]
-    search_text = " ".join(dict.fromkeys(words + codes)) or topic
+    # Codes in two spellings: canonical "E21", and split "E 21" like BM25 tokenises a printed "E:21-30".
+    split_codes = [" ".join(re.findall(r"[A-Za-z]+|\d+", c)) for c in codes]
+    search_text = " ".join(dict.fromkeys(words + codes + split_codes)) or topic
     semantic = topic + (f" (error code {', '.join(codes)})" if codes and not find_error_codes(text) else "")
     if photo.get("description"):
         semantic += f" {photo['description']}"

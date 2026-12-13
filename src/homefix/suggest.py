@@ -69,7 +69,8 @@ def build_bank(chunks: Iterable[dict]) -> dict:
             e = symptoms.setdefault(s.lower(), {"text": s, "appliance_type": app, "manuals": set(), "brands": set()})
             e["manuals"].add(d.get("manual_id"))
             e["brands"].add(d.get("brand") or "")
-    items = [{**e, "manuals": sorted(e["manuals"]), "brands": sorted(b for b in e["brands"] if b)} for e in symptoms.values()]
+    items = [{**e, "manuals": sorted(e["manuals"]),
+              "brands": sorted(b for b in e["brands"] if b and not b.lower().startswith("unknown"))} for e in symptoms.values()]
     items.sort(key=lambda e: (-len(e["manuals"]), e["text"]))
     return {"symptoms": items, "codes": {k: sorted(v) for k, v in codes.items()}}
 

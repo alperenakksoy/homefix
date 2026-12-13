@@ -4,16 +4,16 @@ Eval set: `data/eval/queries.json` (gold pages computed from error-code payloads
 
 | Configuration | Hit@1 | Hit@3 | MRR@10 | s/query |
 |---|---|---|---|---|
-| v1 baseline | 79% | 89% | 0.84 | 0.01 |
-| v2 BM25 | 68% | 89% | 0.81 | 0.02 |
-| v2 dense | 53% | 79% | 0.68 | 0.02 |
-| v2 hybrid (RRF) | 84% | 95% | 0.90 | 0.02 |
+| v1 baseline | 81% | 90% | 0.86 | 0.01 |
+| v2 BM25 | 71% | 95% | 0.84 | 0.02 |
+| v2 dense | 48% | 71% | 0.62 | 0.02 |
+| v2 hybrid (RRF) | 90% | 90% | 0.91 | 0.02 |
 | v2 hybrid + code lane | 100% | 100% | 1.00 | 0.02 |
-| v2 full (+ rerank fusion) | 100% | 100% | 1.00 | 0.92 |
+| v2 full (+ rerank fusion) | 100% | 100% | 1.00 | 0.99 |
 
-- Questions: 19 answerable (6 by error code, 13 in plain words) + 4 out of scope.
-- Tokens sent to the LLM (context): median **298**, max 456 (budget 600) vs. median **1194** for top-5 whole chunks → **79% fewer tokens**.
-- Compressed context still contains a gold page: **19/19** questions.
+- Questions: 21 answerable (8 by error code, 13 in plain words) + 4 out of scope.
+- Tokens sent to the LLM (context): median **298**, max 456 (budget 600) vs. median **1173** for top-5 whole chunks → **80% fewer tokens**.
+- Compressed context still contains a gold page: **21/21** questions.
 - Out-of-scope questions stopped before the LLM (0 tokens): **4/4**.
 - Best rerank relevance: answerable median 0.99 (min 0.49); out-of-scope max 0.07. MIN_RELEVANCE must sit between these.
 
@@ -21,14 +21,16 @@ Rank of the first gold page per question (– = not in top 10):
 
 | Query | v1 baseline | v2 BM25 | v2 dense | v2 hybrid (RRF) | v2 hybrid + code lane | v2 full (+ rerank fusion) | context tokens | context hit |
 |---|---|---|---|---|---|---|---|---|
-| c1: My Bosch dishwasher shows E:21-30 alternately | 1 | 1 | 4 | 1 | 1 | 1 | 76 | yes |
-| c2: bosch dishwasher flashes E32 and doesn't fill with water | 1 | 6 | 5 | 9 | 1 | 1 | 456 | yes |
+| c1: My Bosch dishwasher shows E:21-30 alternately | 1 | 1 | 4 | 1 | 1 | 1 | 79 | yes |
+| c2: bosch dishwasher flashes E32 and doesn't fill with water | 1 | 2 | 5 | 1 | 1 | 1 | 456 | yes |
 | c3: Error E:61 on the dishwasher, water is not pumped out | 1 | 1 | 2 | 1 | 1 | 1 | 366 | yes |
-| c4: E:92-40 keeps lighting up | 1 | 4 | 1 | 2 | 1 | 1 | 233 | yes |
-| c5: Midea front loader shows E30 and won't start | 1 | 1 | – | 2 | 1 | 1 | 119 | yes |
-| c6: washer gives code E10 while washing | 1 | 1 | 1 | 1 | 1 | 1 | 178 | yes |
+| c4: E:92-40 keeps lighting up | 1 | 1 | 1 | 1 | 1 | 1 | 233 | yes |
+| c5: Midea front loader shows E30 and won't start | 1 | 1 | – | 1 | 1 | 1 | 119 | yes |
+| c6: washer gives code E10 while washing | 1 | 1 | 1 | 1 | 1 | 1 | 141 | yes |
+| c7: E:21-30 | 1 | 7 | – | – | 1 | 1 | 138 | yes |
+| c8: E10 | 1 | 1 | – | 6 | 1 | 1 | 60 | yes |
 | n1: my washer won't drain, water stays in the tub | 1 | 2 | 1 | 1 | 1 | 1 | 396 | yes |
-| n2: the fridge is too warm, food is not staying cold | 2 | 2 | 2 | 1 | 1 | 1 | 339 | yes |
+| n2: the fridge is too warm, food is not staying cold | 2 | 2 | 2 | 1 | 1 | 1 | 303 | yes |
 | n3: ice maker is not making any ice | – | 2 | 2 | 1 | 1 | 1 | 396 | yes |
 | n4: refrigerator makes loud cracking and knocking noises | 1 | 1 | 1 | 1 | 1 | 1 | 453 | yes |
 | n5: TV has no picture and no sound | 1 | 1 | 1 | 1 | 1 | 1 | 197 | yes |
@@ -36,7 +38,7 @@ Rank of the first gold page per question (– = not in top 10):
 | n7: clothes take forever to dry | 1 | 1 | 2 | 1 | 1 | 1 | 228 | yes |
 | n8: clothes come out wrinkled from the dryer | 1 | 1 | 1 | 1 | 1 | 1 | 129 | yes |
 | n9: static electricity on my clothes after drying | 1 | 1 | 1 | 1 | 1 | 1 | 340 | yes |
-| n10: white film coating inside the dishwasher | 1 | 1 | 1 | 1 | 1 | 1 | 271 | yes |
+| n10: white film coating inside the dishwasher | 1 | 1 | 1 | 1 | 1 | 1 | 346 | yes |
 | n11: how do I clean the dishwasher filters | – | 2 | 1 | 1 | 1 | 1 | 298 | yes |
 | n12: washing machine shakes and vibrates loudly during spin | 2 | 1 | 3 | 1 | 1 | 1 | 200 | yes |
 | n13: dishwasher leaves water at the bottom and doesn't drain | 1 | 1 | 5 | 1 | 1 | 1 | 316 | yes |

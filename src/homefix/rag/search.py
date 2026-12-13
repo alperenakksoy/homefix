@@ -107,7 +107,8 @@ def dedupe(cands: List[dict]) -> List[dict]:
 def hybrid_search(client: QdrantClient, s: Settings, q: Query, source: str = "manual", k: int = 20,
                   lanes: Sequence[str] = ALL_LANES, min_hits: int = 3) -> dict:
     coll = s.manuals_collection if source == "manual" else s.forum_collection
-    dense_vec = build_text_embedder(s.text_embedder, s.text_dim).embed_query(q.semantic_text) if "dense" in lanes else None
+    need_dense = "dense" in lanes or ("code" in lanes and q.error_codes)
+    dense_vec = build_text_embedder(s.text_embedder, s.text_dim).embed_query(q.semantic_text) if need_dense else None
     idx, val = build_sparse_encoder(s.sparse_encoder).encode_query(q.search_text)
     sparse_vec = models.SparseVector(indices=idx, values=val)
     must_not = [_eq("kind", "page")] if source == "manual" else []
@@ -117,7 +118,9 @@ def hybrid_search(client: QdrantClient, s: Settings, q: Query, source: str = "ma
             if not q.error_codes:
                 return []
             must = must + [models.FieldCondition(key="error_codes", match=models.MatchAny(any=q.error_codes))]
-            query, using = sparse_vec, V_SPARSE         # rank code matches by their words
+            # Rank the code matches by MEANING: a keyword ranking returns nothing when the question shares no
+            # word with the chunk ("E21" vs a manual printing "E:21-30", which BM25 splits into e / 21 / 30).
+            query, using = dense_vec, V_TEXT
         elif lane == "dense":
             query, using = dense_vec, V_TEXT
         else:

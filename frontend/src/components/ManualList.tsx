@@ -12,6 +12,7 @@ interface Props {
 /** The manuals HomeFix will search for the chosen category, plus "add a manual". */
 export default function ManualList({ category, manuals, onUploaded }: Props) {
   const [adding, setAdding] = useState(false);
+  const [all, setAll] = useState(false);              // long lists: first 3, then "Show all"
   if (!category) return null;
 
   return (
@@ -22,13 +23,18 @@ export default function ManualList({ category, manuals, onUploaded }: Props) {
           until then answers come from community fixes only.</div>
       ) : (
         <div className="manuals">
-          {manuals.map((m) => (
+          {(all ? manuals : manuals.slice(0, 3)).map((m) => (
             <div key={m.id} className="manual">
               <div className="pdf"><Icon name="doc" size={18} /></div>
               <div><b>{m.name}</b><small>{m.pages} pages · ready</small></div>
             </div>
           ))}
         </div>
+      )}
+      {manuals.length > 3 && (
+        <button type="button" className="link show-all" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${manuals.length} manuals`}
+        </button>
       )}
       {adding ? (
         <UploadForm category={category.id} onCancel={() => setAdding(false)}

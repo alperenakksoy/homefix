@@ -16,3 +16,7 @@ docs/guide/img/
 docs/guide/HomeFix_Guide.html
 docs/guide/node_modules/
 docs/guide/package*.json
+
+# ./homefix.sh pid files and logs
+.run/
+.DS_Store

@@ -674,3 +674,125 @@ a.wordmark{color:var(--ink);text-decoration:none}
 .warn-foot{display:flex;gap:6px;align-items:flex-start;margin-top:14px}
 .warn-foot .icon{color:var(--orange);margin-top:2px}
 @media (max-width:760px){.key-panel{width:calc(100vw - 32px);right:-8px}}
+
+/* viewer: thumbnails right under the page; the page column stays in view while the side column scrolls */
+.stage-col{position:sticky;top:72px;min-width:0}
+.stage-col .strip{margin-top:12px}
+@media (max-width:960px){.stage-col{position:static}}
+.sheet{max-height:calc(100vh - 330px);min-height:320px}
+.photo-pick.disabled{opacity:.45;pointer-events:none}
+.preparing{display:flex;align-items:center;gap:8px}
+
+/* viewer fits the window: compact header, page + thumbnails always visible together */
+.viewer{padding-top:16px}
+.viewer-head{gap:10px 24px}
+.product{gap:14px}
+.product img{width:64px;height:64px;border-radius:14px}
+.product h1{font-size:30px;letter-spacing:-.03em}
+.product p{margin-top:3px}
+.callout.tip{margin-top:14px}
+.viewer-grid{margin-top:14px}
+.stage-col{display:flex;flex-direction:column;height:calc(100vh - 214px);min-height:440px}
+.stage-card{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 16px 0}
+.stage-card .sheet{flex:1;min-height:0;max-height:none;width:100%;object-fit:contain;margin:6px auto 10px}
+.stage-col .strip{flex:none;margin-top:10px;padding-bottom:6px}
+.thumb-step{flex:0 0 74px}
+@media (max-width:960px){.stage-col{height:auto;min-height:0}.stage-card .sheet{max-height:70vh}}
+
+/* =====================================================================
+   Phones (≤ 760 px): bottom tab bar, 16 px inputs (no iOS zoom),
+   44 px tap targets, bottom-sheet key panel, safe areas for the notch
+   ===================================================================== */
+.show-all{margin-top:6px}
+@media (max-width:760px){
+  body{padding-bottom:calc(68px + env(safe-area-inset-bottom))}
+  .topbar-inner{height:52px;padding:0 max(16px, env(safe-area-inset-left)) 0 max(16px, env(safe-area-inset-left));gap:10px}
+  .wordmark{font-size:18px;margin-right:auto}
+
+  /* the section switcher becomes an iOS-style tab bar */
+  .topbar .segmented{position:fixed;left:0;right:0;bottom:0;z-index:40;margin:0;padding:6px 6px calc(6px + env(safe-area-inset-bottom));
+    border-radius:0;gap:0;background:rgba(251,251,253,.92);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);
+    border-top:1px solid var(--line);justify-content:space-around}
+  .topbar .segmented button,.topbar .segmented a{flex:1;flex-direction:column;gap:3px;min-height:50px;padding:6px 2px;border-radius:12px;
+    font-size:10.5px;font-weight:500;color:var(--faint);background:none!important;box-shadow:none!important}
+  .topbar .segmented button span,.topbar .segmented a span{display:block!important;white-space:nowrap}
+  .topbar .segmented button.on{color:var(--accent)}
+  .topbar .segmented .icon{width:24px;height:24px}
+  .topbar .segmented .new-dot{position:absolute;margin:-2px 0 0 18px;padding:0 5px;font-size:8.5px}
+  .topbar .segmented button{position:relative}
+  .key-btn{width:40px;height:40px}
+
+  /* type and spacing */
+  .page-title{padding:24px 16px 4px}
+  .page-title h1{font-size:30px}
+  .page-title p{font-size:16px}
+  main.grid,main.single{padding:14px 12px 32px;gap:14px}
+  main.wide-main{padding:0 12px 32px}
+  .card{padding:18px;border-radius:16px}
+  h2{font-size:18px}
+
+  /* inputs ≥ 16 px: smaller sizes make iOS Safari zoom in on focus */
+  textarea,select,.input,.field,input[type=text],input:not([type]){font-size:16px!important}
+
+  /* tap targets */
+  .btn.small,.button.subtle{min-height:40px}
+  .link{min-height:32px;align-items:center}
+  button.cite{padding:3px 10px;font-size:12px}
+  .tiles{grid-template-columns:repeat(3,1fr)}
+  .tile{padding:14px 4px 10px}
+  .chip,.example{padding:8px 12px}
+
+  /* key panel: a bottom sheet above the tab bar */
+  .key-panel{position:fixed;left:8px;right:8px;top:auto;bottom:calc(76px + env(safe-area-inset-bottom));width:auto;max-height:70vh;overflow:auto;border-radius:20px}
+
+  /* assembly */
+  .asm-title h1{font-size:34px}
+  .asm-find{padding:20px;gap:20px;border-radius:20px}
+  .asm-row,.enrol{grid-template-columns:1fr}
+  .asm-row .button.primary,.enrol .button.primary{min-height:48px}
+  .label-sketch{display:none}
+  .asm-cards{grid-template-columns:repeat(2,1fr);gap:10px}
+  .viewer-head{grid-template-columns:1fr}
+  .product h1{font-size:24px}
+  .segmented.mode{justify-self:start}
+  .segmented.mode button span{display:inline!important}
+  .stage-card{padding:10px 10px 0;border-radius:20px}
+  .round{width:40px;height:40px}
+  .thumb-step{flex:0 0 64px}
+
+  /* architecture page */
+  .ap .topbar-inner{gap:8px}
+  .ap .crumb{display:none}
+  .ap .button.subtle{padding:7px 10px;white-space:nowrap}
+  .ap-hero{padding:24px 0 12px}
+  .ap-hero h1{font-size:32px}
+  .canvas-card{padding:18px 14px 20px;border-radius:20px}
+  .canvas{margin:16px -14px 0;padding:6px 14px 0}
+  .canvas-head{flex-direction:column;align-items:flex-start}
+  .q-title{font-size:19px}
+  .panel{padding:18px;border-radius:20px}
+  .panel-head{flex-direction:column;align-items:flex-start}
+  .panel-head h2{font-size:22px}
+  .flow{flex-direction:column}
+  .flow-item{min-width:0;flex-direction:column;align-items:stretch}
+  .flow-arrow{width:auto;height:22px;transform:rotate(90deg)}
+  .ledger{position:static}
+  .ap-ask .button.primary{min-height:48px}
+}
+@media (max-width:760px) and (prefers-color-scheme: dark){
+  .topbar .segmented{background:rgba(22,22,23,.92)}
+}
+@media (max-width:760px){
+  .product-links a{padding:8px 0}
+  .product-links{gap:4px 16px;margin-top:2px}
+  .segmented.small button{min-height:36px;padding:6px 14px}
+  .docs a{padding:6px 0}
+}
+@media (max-width:760px){
+  /* backdrop-filter on the header would make it the containing block of its position:fixed children
+     (tab bar, key sheet), pinning them to the header instead of the screen */
+  .topbar{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(251,251,253,.97)}
+}
+@media (max-width:760px) and (prefers-color-scheme: dark){ .topbar{background:rgba(22,22,23,.97)} }
+/* touch screens: no keyboard shortcut to advertise */
+@media (hover:none){ .hint.center{display:none} }

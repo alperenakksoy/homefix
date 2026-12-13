@@ -38,7 +38,8 @@ from homefix.rag.rerank import rerank
 from homefix.rag.search import hybrid_search
 
 CONFIGS = [  # name, settings overrides, lanes, rerank?
-    ("v1 baseline", {"manuals_collection": "manuals", "forum_collection": "forum_posts", "sparse_encoder": "hashing"},
+    ("v1 baseline", {"manuals_collection": "manuals", "forum_collection": "forum_posts", "sparse_encoder": "hashing",
+                     "text_embedder": "hashing", "text_dim": 1024},
      ("bm25", "code"), False),
     ("v2 BM25", {}, ("bm25",), False),
     ("v2 dense", {}, ("dense",), False),
@@ -143,7 +144,8 @@ def main(write: bool):
     lines = ["| Configuration | Hit@1 | Hit@3 | MRR@10 | s/query |", "|---|---|---|---|---|"]
     lines += [f"| {n} | {h1:.0%} | {h3:.0%} | {mrr:.2f} | {t:.2f} |" for n, h1, h3, mrr, t in rows]
     summary = [
-        f"- Questions: {len(pos)} answerable (6 by error code, {len(pos) - 6} in plain words) + {len(neg)} out of scope.",
+        f"- Questions: {len(pos)} answerable ({sum(q['id'].startswith('c') for q in pos)} by error code, "
+        f"{sum(not q['id'].startswith('c') for q in pos)} in plain words) + {len(neg)} out of scope.",
         f"- Tokens sent to the LLM (context): median **{statistics.median(tok):.0f}**, max {max(tok)} "
         f"(budget {s.context_tokens}) vs. median **{statistics.median(naive):.0f}** for top-5 whole chunks "
         f"→ **{100 * (1 - sum(tok) / sum(naive)):.0f}% fewer tokens**.",

@@ -1,4 +1,4 @@
-# HomeFix — Multimodal RAG for Home Appliance Repair
+# HomeFix 1.0 — Multimodal RAG for Home Appliance Repair
 
 Pick the appliance, describe the problem, add a photo of the error code → get a step-by-step fix where
 **every step cites its source**: the **official manual** (text *and* page images) and **real repair
@@ -53,6 +53,15 @@ stories** (Reddit, iFixit, YouTube).
      Qdrant (:6333): manuals_v2 (chunks) · forum_v2 · manual_pages (CLIP)
      SQLite: data/homefix.db (history + appliances, anonymous id per browser)
 ```
+
+## Run it (after the one-time setup below)
+```bash
+./homefix.sh start      # Docker (Qdrant + n8n), API :8000, page :5173 in the background
+./homefix.sh status     # checks every part, including n8n workflows 04/05
+./homefix.sh share      # temporary public link for teammates (Cloudflare)
+./homefix.sh stop       # (restart after code changes; logs to follow the logs)
+```
+Exact tested versions: `requirements.lock` (Python) and the pinned images in `docker-compose.yml`.
 
 ## Quick start (everything, locally)
 Requires Docker Desktop, Python ≥ 3.9, Node ≥ 18, and a free **Groq** API key (console.groq.com).

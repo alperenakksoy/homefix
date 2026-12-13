@@ -22,6 +22,7 @@ import html
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -33,7 +34,9 @@ MARKET = os.environ.get("IKEA_MARKET", "de/en")          # country/language of i
 FALLBACK_MARKETS = [m for m in ("gb/en", "us/en", "nl/en", "se/en") if m != MARKET]
 UA = "HomeFix/0.1 (university student project; fetches one product page and its assembly PDF on request)"
 MAX_PDF_BYTES = 40 * 1024 * 1024
-SAFETY_TEXT_CHARS = 800      # pages with this much text are the multilingual warning pages, not steps
+SAFETY_TEXT_CHARS = 500      # text-heavy pages are warnings in many languages, not steps
+SAFETY_TEXT_MIN = 150        # ... or text with little drawing: one language's warning (FAXÄLVEN p.5: 722 chars,
+TEXT_PAGE_INK = 0.012        # 0.9% ink) vs a step with a note (SILVERGLANS p.28: 264 chars, 1.7% ink)
 BLANK_INK = 0.001            # < 0.1% dark pixels = blank (end of the booklet); thin wall-anchoring
                              # drawings measure ~0.3%, truly blank pages 0.00-0.01%
 
@@ -226,6 +229,30 @@ def ink(png: Path) -> float:
     return sum(1 for v in im.getdata() if v < 160) / (200 * 280)
 
 
+def thumb(png: Path, width: int = 180) -> Path:
+    """Small JPEG next to the page PNG: the filmstrip on a phone loads ~8 KB per page instead of ~200 KB."""
+    from PIL import Image
+    out = png.with_name(png.stem.replace("page_", "thumb_") + ".jpg")
+    if not out.exists():
+        im = Image.open(png).convert("L")
+        im.thumbnail((width, width * 2))
+        im.save(out, "JPEG", quality=72, optimize=True)
+    return out
+
+
+def _thumb_url(mid: str, n: int) -> str:
+    return f"/pages/{mid}/thumb_{n:04d}.jpg"
+
+
+def _kind(pdf_page: int, text_chars: int, ink_share: float) -> str:
+    """cover (first page of each PDF) / safety (text-heavy) / blank / step (a drawing)."""
+    if pdf_page == 1:
+        return "cover"
+    if text_chars >= SAFETY_TEXT_CHARS or (text_chars >= SAFETY_TEXT_MIN and ink_share < TEXT_PAGE_INK):
+        return "safety"
+    return "blank" if ink_share < BLANK_INK else "step"
+
+
 def manual_id(article: str) -> str:
     return f"ikea-{article.lower()}"
 
@@ -245,13 +272,21 @@ def cached(s, article: str) -> Optional[dict]:
     if m.get("version", 1) < MANUAL_VERSION:
         return None
     changed = False
-    for p in m["pages"]:
-        if p["kind"] in ("step", "blank"):                  # re-derive with the current threshold
-            kind = "blank" if p["ink"] < BLANK_INK else "step"
-            changed |= kind != p["kind"]
-            p["kind"] = kind
+    for p in m["pages"]:                                    # thumbnails for manuals saved before they existed
+        if "thumb_url" not in p:
+            png = s.data_dir / "pages" / m["id"] / f"page_{p['n']:04d}.png"
+            if png.exists():
+                thumb(png)
+                p["thumb_url"] = _thumb_url(m["id"], p["n"])
+                changed = True
+    for p in m["pages"]:                                    # re-derive with the current thresholds
+        kind = _kind(p.get("pdf_page", 2), p["text_chars"], p["ink"])
+        changed |= kind != p["kind"]
+        p["kind"] = kind
     if changed:
-        m["step_pages"] = sum(p["kind"] == "step" and p.get("set", "assembly") == "assembly" for p in m["pages"])
+        steps = [p for p in m["pages"] if p["kind"] == "step" and p.get("set", "assembly") == "assembly"]
+        m["step_pages"] = len(steps)
+        m["text_chars_on_step_pages"] = sum(p["text_chars"] for p in steps)
         f.write_text(json.dumps(m, indent=1))
     return m
 
@@ -275,18 +310,40 @@ def _download(url: str, dest: Path) -> Path:
     if not data.startswith(b"%PDF-"):
         raise IkeaError("IKEA returned something that is not a PDF.")
     dest.write_bytes(data)
-    time.sleep(0.5)                                          # polite between files
     return dest
 
 
-def ensure_manual(client, s, article: str, dpi: int = 110, pdfs: Optional[List[str]] = None) -> dict:
-    """Everything for one article number, fetched once and cached:
-       assembly (+ disassembly) PDFs -> page images -> CLIP (the step viewer, "Where am I?")
-       care/other PDFs + the page's facts -> text chunks (the Diagnose chat can answer and cite them)."""
-    hit = cached(s, article)
-    if hit:
-        return hit
-    import fitz
+def _download_all(jobs: List[tuple]) -> List[Path]:
+    """Download (url, dest) pairs, at most 3 at a time (a combination product can have 8 PDFs)."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        return list(pool.map(lambda j: _download(*j), jobs))
+
+
+# Background indexing: the viewer is shown as soon as the pages are rendered (~10 s even for an
+# 8-PDF combination product); CLIP vectors ("Where am I?") and the text index (the chat) follow.
+# Measured on FAXÄLVEN (8 PDFs, 84 pages): 42 s all at once, of which 29 s is text indexing.
+_jobs: dict = {}
+_jobs_lock = threading.Lock()
+
+
+def indexing(article: str) -> bool:
+    with _jobs_lock:
+        job = _jobs.get(article)
+        return bool(job and job.is_alive())
+
+
+def _start_indexing(client, s, article: str, on_done=None) -> None:
+    with _jobs_lock:
+        if article in _jobs and _jobs[article].is_alive():
+            return
+        job = threading.Thread(target=_index, args=(client, s, article, on_done), daemon=True, name=f"ikea-{article}")
+        _jobs[article] = job
+        job.start()
+
+
+def _index(client, s, article: str, on_done=None) -> None:
+    """CLIP vectors of the step pages, then care/other PDFs + product facts as text chunks."""
     from homefix import vision
     from homefix.ingestion.chunker import pack_sentences
     from homefix.ingestion.embedders import build_text_embedder
@@ -294,6 +351,50 @@ def ensure_manual(client, s, article: str, dpi: int = 110, pdfs: Optional[List[s
     from homefix.schemas import ManualChunk, ManualMeta
     from homefix.vectorstore.collections import ensure_collections
     from homefix.vectorstore.store import upsert_chunks
+
+    f = _dir(s, article) / "manual.json"
+    m = json.loads(f.read_text())
+    mid, d = m["id"], _dir(s, article)
+    try:
+        vision.index_pages(client, s, mid, "IKEA", m["title"], "furniture", {p["n"] for p in m["pages"] if p["kind"] == "step"})
+        m["photo_search"] = True
+        f.write_text(json.dumps(m, indent=1))                # "Where am I?" works from here on
+
+        ensure_collections(client, s)
+        emb = build_text_embedder(s.text_embedder, s.text_dim)
+        docs = [x for x in m["documents"] if x["group"] in TEXT_DOC_GROUPS][:3]
+        paths = _download_all([(x["url"], d / f"doc_{i + 1}.pdf") for i, x in enumerate(docs)])
+        text_chunks = 0
+        for i, (doc, pdf) in enumerate(zip(docs, paths)):
+            meta = ManualMeta(manual_id=f"{mid}-doc{i + 1}", brand="IKEA",
+                              model=f"{m['title'].split(',')[0]} {doc['header'].lower()}",
+                              appliance_type="furniture", source_file=pdf.name)
+            try:
+                text_chunks += ingest_pdf(pdf, meta, client, s, emb)["chunks"]
+            except Exception:                                 # a scanned/odd PDF must not block the rest
+                pass
+        chunks = [ManualChunk(manual_id=mid, page_no=1, section_path=["Product information"], kind="paragraph", text=piece)
+                  for piece in pack_sentences(facts_text(m), s.chunk_tokens, s.chunk_overlap_tokens)]
+        text_chunks += upsert_chunks(client, s, ManualMeta(manual_id=mid, brand="IKEA", model=m["title"].split(",")[0],
+                                                           appliance_type="furniture"), chunks, emb)
+        m.update(text_chunks=text_chunks, indexing=False)
+    except Exception as e:                                    # keep the viewer usable; retried on next open
+        m.update(index_error=str(e)[:200])
+    f.write_text(json.dumps(m, indent=1))
+    if on_done:
+        on_done()
+
+
+def ensure_manual(client, s, article: str, dpi: int = 110, pdfs: Optional[List[str]] = None, on_indexed=None) -> dict:
+    """Everything for one article number, fetched once and cached.
+       Now:        product page -> assembly (+ disassembly) PDFs -> page images  (the viewer)
+       Background: CLIP vectors ("Where am I?"), care/other PDFs + product facts -> text (the chat)."""
+    hit = cached(s, article)
+    if hit:
+        if hit.get("indexing") and not indexing(article):    # server restarted while indexing: resume
+            _start_indexing(client, s, article, on_indexed)
+        return hit
+    import fitz
 
     product = product_from_pdfs(pdfs) if pdfs else fetch_product(article)
     if not product["pdfs"]:
@@ -305,45 +406,24 @@ def ensure_manual(client, s, article: str, dpi: int = 110, pdfs: Optional[List[s
     out_dir = s.data_dir / "pages" / mid
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1) drawings: assembly, then IKEA's own disassembly instructions if there are any
+    # drawings: assembly, then IKEA's own disassembly instructions if there are any (downloaded in parallel)
+    sets = [(set_name, i, url) for set_name, group in (("assembly", "assembly"), ("disassembly", "customerDisassembly"))
+            for i, url in enumerate([x["url"] for x in product["documents"] if x["group"] == group][:4])]
+    paths = _download_all([(url, d / f"{set_name}_{i + 1}.pdf") for set_name, i, url in sets])
     pages, n = [], 0
-    for set_name, group in (("assembly", "assembly"), ("disassembly", "customerDisassembly")):
-        urls = [x["url"] for x in product["documents"] if x["group"] == group][:4]
-        for i, url in enumerate(urls):
-            pdf = _download(url, d / f"{set_name}_{i + 1}.pdf")
-            with fitz.open(pdf) as doc:
-                for j, pg in enumerate(doc):
-                    n += 1
-                    png = out_dir / f"page_{n:04d}.png"
-                    pg.get_pixmap(dpi=dpi).save(png)
-                    chars = len(pg.get_text().strip())
-                    dark = round(ink(png), 4)
-                    kind = ("cover" if j == 0 else "safety" if chars >= SAFETY_TEXT_CHARS
-                            else "blank" if dark < BLANK_INK else "step")
-                    pages.append({"n": n, "set": set_name, "pdf": i + 1, "pdf_page": j + 1, "kind": kind,
-                                  "text_chars": chars, "ink": dark, "image_url": f"/pages/{mid}/page_{n:04d}.png"})
-    vision.index_pages(client, s, mid, "IKEA", product["title"], "furniture",
-                       {p["n"] for p in pages if p["kind"] == "step"})
-
-    # 2) words: care/other PDFs and the product facts -> the same text index the chat searches
-    ensure_collections(client, s)
-    emb = build_text_embedder(s.text_embedder, s.text_dim)
-    text_chunks = 0
-    for i, doc in enumerate(x for x in product["documents"] if x["group"] in TEXT_DOC_GROUPS):
-        if i >= 3:
-            break
-        pdf = _download(doc["url"], d / f"doc_{i + 1}.pdf")
-        meta = ManualMeta(manual_id=f"{mid}-doc{i + 1}", brand="IKEA", model=f"{product['title'].split(',')[0]} {doc['header'].lower()}",
-                          appliance_type="furniture", source_file=pdf.name)
-        try:
-            text_chunks += ingest_pdf(pdf, meta, client, s, emb)["chunks"]
-        except Exception:                                    # a scanned/odd PDF must not block the rest
-            pass
-    facts = facts_text(product)
-    chunks = [ManualChunk(manual_id=mid, page_no=1, section_path=["Product information"], kind="paragraph", text=piece)
-              for piece in pack_sentences(facts, s.chunk_tokens, s.chunk_overlap_tokens)]
-    text_chunks += upsert_chunks(client, s, ManualMeta(manual_id=mid, brand="IKEA", model=product["title"].split(",")[0],
-                                                       appliance_type="furniture"), chunks, emb)
+    for (set_name, i, _), pdf in zip(sets, paths):
+        with fitz.open(pdf) as doc:
+            for j, pg in enumerate(doc):
+                n += 1
+                png = out_dir / f"page_{n:04d}.png"
+                pg.get_pixmap(dpi=dpi).save(png)
+                thumb(png)
+                chars = len(pg.get_text().strip())
+                dark = round(ink(png), 4)
+                kind = _kind(j + 1, chars, dark)
+                pages.append({"n": n, "set": set_name, "pdf": i + 1, "pdf_page": j + 1, "kind": kind,
+                              "text_chars": chars, "ink": dark, "image_url": f"/pages/{mid}/page_{n:04d}.png",
+                              "thumb_url": _thumb_url(mid, n)})
 
     assembly_steps = [p for p in pages if p["kind"] == "step" and p["set"] == "assembly"]
     if not product.get("image") and pages:                  # PDF-only products: use the manual's cover as picture
@@ -351,8 +431,9 @@ def ensure_manual(client, s, article: str, dpi: int = 110, pdfs: Optional[List[s
     manual = {**product, "id": mid, "version": MANUAL_VERSION, "pages": pages, "step_pages": len(assembly_steps),
               "disassembly_pages": sum(p["kind"] == "step" and p["set"] == "disassembly" for p in pages),
               "text_chars_on_step_pages": sum(p["text_chars"] for p in assembly_steps),
-              "text_chunks": text_chunks, "fetched_at": int(time.time())}
+              "text_chunks": 0, "indexing": True, "photo_search": False, "fetched_at": int(time.time())}
     (d / "manual.json").write_text(json.dumps(manual, indent=1))
+    _start_indexing(client, s, article, on_indexed)
     return {**manual, "new": True}
 
 
@@ -368,7 +449,10 @@ def match(client, s, article: str, image=None, query: Optional[str] = None, k: i
         vec = vision.embed_text(query)
     else:
         raise IkeaError("Send a photo or a description.")
+    if not m.get("photo_search", True):                     # still being indexed in the background
+        raise IkeaError("Photo search for this product is still being prepared. Try again in a few seconds.")
     steps = {p["n"] for p in m["pages"] if p["kind"] == "step"}
     hits = [h for h in vision.search_pages(client, s, vec, manual_id=m["id"], k=k + 6) if h.payload["page_no"] in steps][:k]
     return [{"n": h.payload["page_no"], "similarity": round(float(h.score), 3),
-             "image_url": f"/pages/{m['id']}/page_{h.payload['page_no']:04d}.png"} for h in hits]
+             "image_url": f"/pages/{m['id']}/page_{h.payload['page_no']:04d}.png",
+             "thumb_url": _thumb_url(m["id"], h.payload["page_no"])} for h in hits]

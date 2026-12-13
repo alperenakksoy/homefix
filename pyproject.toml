@@ -1,6 +1,6 @@
 [project]
 name = "homefix"
-version = "0.1.0"
+version = "1.0.0"
 description = "Multimodal agentic RAG for home-appliance maintenance & diagnostics"
 requires-python = ">=3.9"
 # Core deps are tiny on purpose: the heavy ML stack is an optional extra so the
