@@ -106,16 +106,19 @@ export default function App() {
   async function run(confirmed: PhotoFacts | null = null, usePhoto = true) {
     if (image && usePhoto && !confirmed) { await checkPhoto(); return; }   // read + confirm first
     setRunning(true); setResult(null); setError(null); setDoneSteps(-1); setPhotoRead(null);
+    // A photo alone is a question too: name it by what it shows (History, guided repair)
+    const asking = text.trim() || [confirmed?.brand, confirmed?.error_code && `error ${confirmed.error_code}`,
+      confirmed?.message && `message "${confirmed.message}"`, ...(confirmed?.damage ?? []).map((d) => d.label)].filter(Boolean).join(", ");
     try {
       const res = await diagnose({ text, image: usePhoto ? image : null, confirmed_photo: usePhoto ? confirmed : null,
                                    category, manual_ids: categoryManuals.map((m) => m.id),
                                    memory: note || undefined, follow_up: followUp ? caseSummary(followUp) : undefined }, setDoneSteps);
       setDoneSteps(res.trace.length);
       setResult(res);
-      setAsked(followUp ? `${followUp.question} ${text}`.trim() : text);
+      setAsked(followUp ? `${followUp.question} ${asking}`.trim() : asking);
       // Save to history (and let the backend learn the appliance). Failures here must not hide the answer.
       if (res.diagnosis && res.confidence > 0) {
-        saveHistory({ question: text, response: res, category, had_photo: !!image && usePhoto, follow_up_of: followUp?.id ?? null })
+        saveHistory({ question: asking || "Photo", response: res, category, had_photo: !!image && usePhoto, follow_up_of: followUp?.id ?? null })
           .then(refreshMemory).catch(() => {});
       }
       setFollowUp(null);
@@ -220,7 +223,7 @@ export default function App() {
             {result && !running && (
               <>
                 <DiagnosisCard result={result} onGuide={() => setGuided(true)} />
-                <HelpLinks links={result.help_links} />
+                {result.answer_mode !== "danger" && <HelpLinks links={result.help_links} />}
                 <EvidencePanel result={result} />
                 <PipelineSteps running={false} doneUpTo={doneSteps} trace={result.trace} />
               </>

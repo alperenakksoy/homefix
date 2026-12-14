@@ -22,6 +22,13 @@ phone-like photos (angle, glare, blur, noise, dark, sideways). Found and fixed:
   skips the LLM (n8n *Answer cached?*), and stage 6 still grounds the reused text. Hits on the same question, the same clicked
   suggestion or the same confirmed photo; different wording usually selects different sentences and is answered fresh.
   SQLite table `answer_cache`, 14 days, at most 2,000 answers. The live page shows "no language-model call".
+- **Visible damage on photos.** The same vision call now lists physical damage (type, part, how sure). Rules in `damage.py`, not
+  the model, decide what is dangerous: burnt or damaged electrics and cracked glass get fixed safety advice, no steps and no
+  answer LLM call. Other damage (torn seal, blockage, limescale...) becomes part of the search. The user can untick wrong items.
+  Checked on 7 freely licensed photos: 2/2 dangerous ones flagged, no damage invented on 4 without any, 1 faint LCD crack missed.
+- **Text messages on the display.** Without an error code, the words shown ("PRESS START", "Wasserfilter wechseln") are read,
+  translated to English and looked up in the manuals; matching sentences are offered to pick from. A match must contain the
+  message's own words, tolerating misread letters (`rag/display_text.py`).
 - **With and without RAG** (`/architecture#compare`): the same question to the same model, from memory and with retrieval,
   side by side. New n8n workflow 06 (no retrieval; same model, temperature, format, and the same option to say "not found").
   Every step on both sides gets the same word-support measure (`POST /rag/compare_check`). Gas questions are not sent.

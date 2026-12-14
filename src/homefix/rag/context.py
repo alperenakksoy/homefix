@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 from typing import Dict, List, Optional
 
+from homefix import damage as dmg
 from homefix.ingestion.chunker import ERROR_CODE_RE, find_error_codes, split_sentences
 from homefix.rag.query import Query
 from homefix.rag.rerank import MIN_RELEVANCE, relevance_scores, rerank_query_text, doc_text
@@ -215,7 +216,8 @@ def build_context(q: Query, manual: List[dict], forum: List[dict], budget: int =
 
     facts = [f"error code {', '.join(q.error_codes)}" + (" (read from the photo)" if q.origin.get("error_code") == "photo" else "")
              if q.error_codes else None,
-             q.brand and f"brand {q.brand}", q.model and f"model {q.model}", q.appliance_type and f"appliance {q.appliance_type}"]
+             q.brand and f"brand {q.brand}", q.model and f"model {q.model}", q.appliance_type and f"appliance {q.appliance_type}",
+             q.message and f'the display shows "{q.message}"', q.damage and "visible damage: " + "; ".join(dmg.words(d) for d in q.damage)]
     prompt = "\n".join(filter(None, [
         f"Question: {q.question}",
         "Known: " + " · ".join(filter(None, facts)) if any(facts) else None,

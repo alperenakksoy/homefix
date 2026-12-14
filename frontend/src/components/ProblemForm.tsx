@@ -88,7 +88,7 @@ export default function ProblemForm({ text, onText, image, onImage, onSubmit, di
       {/* capture="environment" opens the rear camera on phones */}
       <label className="photo-pick" htmlFor="photo">
         <Icon name="camera" size={18} />
-        <span>{image ? "Change photo" : "Add a photo of the display"} <span className="muted">optional</span></span>
+        <span>{image ? "Change photo" : "Add a photo of the display or the damage"} <span className="muted">optional</span></span>
         <input id="photo" type="file" accept="image/*" capture="environment"
                onChange={(e) => onImage(e.target.files?.[0] ?? null)} />
       </label>

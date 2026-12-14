@@ -14,6 +14,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Dict, Iterable, List, Optional
 
+from homefix import damage as dmg
 from homefix.ingestion.chunker import find_error_codes
 
 COMMON_BRANDS = ["AEG", "Beko", "Bosch", "Electrolux", "Frigidaire", "GE", "Haier", "Hisense", "Hotpoint",
@@ -86,6 +87,8 @@ class Query:
     appliance_type: Optional[str] = None
     follow_up: Optional[str] = None     # what was already tried
     photo_note: Optional[str] = None    # what the vision model saw (one sentence)
+    message: Optional[str] = None       # a text message on the display (in English), when it shows words, not a code
+    damage: List[dict] = field(default_factory=list)       # visible damage, see homefix/damage.py
     photo_read: Optional[str] = None    # the code exactly as the vision model read it, when we corrected it
     origin: Dict[str, str] = field(default_factory=dict)   # field -> text|photo|memory|category
 
@@ -127,6 +130,8 @@ def analyze(text: str, category: Optional[str] = None, photo: Optional[dict] = N
             memory: Optional[str] = None, follow_up: Optional[str] = None,
             known_brands: Iterable[str] = (), known_codes: Optional[Dict[str, List[str]]] = None) -> Query:
     text = (text or "").strip()
+    # One-shot requests use only damage the model was sure about; a confirmed list is the user's own choice.
+    damage = [d for d in dmg.normalize((photo or {}).get("damage")) if d["sure"] or (photo or {}).get("confirmed")]
     photo = {k: _clean(v) for k, v in (photo or {}).items()} if photo and not photo.get("error") else {}
     brands = list(known_brands) + COMMON_BRANDS
     origin: Dict[str, str] = {}
@@ -196,10 +201,18 @@ def analyze(text: str, category: Optional[str] = None, photo: Optional[dict] = N
     split_codes = [" ".join(re.findall(r"[A-Za-z]+|\d+", c)) for c in codes]
     search_text = " ".join(dict.fromkeys(words + codes + split_codes)) or topic
     semantic = topic + (f" (error code {', '.join(codes)})" if codes and not find_error_codes(text) else "")
-    if photo.get("description"):
+    # Words on the display and visible damage are what the user would otherwise have typed.
+    message = photo.get("message_en") or photo.get("message")
+    seen = [x for x in (message, photo.get("manual_hint"), *(dmg.words(d).replace(":", "") for d in damage)) if x]
+    if seen:
+        extra = " ".join(w for w in re.findall(r"[A-Za-z0-9\-']+", " ".join(seen)) if w.lower() not in STOPWORDS and len(w) > 1)
+        search_text = " ".join(dict.fromkeys(f"{'' if not (words or codes) else search_text} {extra}".split()))
+        semantic = ". ".join(filter(None, [semantic, *seen]))
+    elif photo.get("description"):
         semantic += f" {photo['description']}"
 
     return Query(question=text or (earlier_q or ""), search_text=search_text, semantic_text=semantic.strip(),
                  error_codes=codes, brand=brand, model=model, appliance_type=appliance,
                  follow_up=(follow_up or None) and follow_up[:700], photo_note=photo.get("description"), photo_read=photo_read,
+                 message=message, damage=damage,
                  origin=origin)

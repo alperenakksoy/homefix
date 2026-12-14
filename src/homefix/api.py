@@ -31,7 +31,9 @@ from qdrant_client import QdrantClient
 
 from homefix.config import get_settings
 from homefix.events import bus, photo_key
+from homefix import damage as dmg
 from homefix.rag import cache as answer_cache
+from homefix.rag import display_text
 from homefix.rag import gold as rag_gold
 from homefix.rag import playground
 from homefix.rag.answer import build_response, parse_llm
@@ -232,6 +234,11 @@ class PhotoCheckIn(BaseModel):
     photo_quality: Optional[dict] = None
 
 
+def clean_text(v) -> Optional[str]:
+    v = " ".join(str(v or "").split())[:120]
+    return None if v.lower() in ("", "null", "none", "unknown") else v
+
+
 @app.post("/rag/photo_check")
 def rag_photo_check(inp: PhotoCheckIn) -> dict:
     """What the photo says, for the user to CONFIRM before anything is searched (workflow 04, read_only).
@@ -246,11 +253,20 @@ def rag_photo_check(inp: PhotoCheckIn) -> dict:
             "raw_code": photo.get("error_code") if q.photo_read else None,
             "brand": photo.get("brand") if (photo.get("brand") or "").lower() not in ("", "null", "none", "unknown") else None,
             "model": photo.get("model") if (photo.get("model") or "").lower() not in ("", "null", "none", "unknown") else None,
-            "appliance_type": q.appliance_type, "description": photo.get("description")}
+            "appliance_type": q.appliance_type, "description": photo.get("description"),
+            "message": clean_text(photo.get("message")), "message_en": clean_text(photo.get("message_en")),
+            "damage": [{**d, "label": dmg.words(d), "advice": dmg.advice(d)} for d in dmg.normalize(photo.get("damage"))]}
+    # Words instead of a code: which manual entries contain this message? (search only, no model call)
+    matches = []
+    if q.message and not read["error_code"]:
+        try:
+            matches = display_text.find(client, s, q.message, q.appliance_type, read["brand"])
+        except Exception as e:
+            print("display message search failed:", e)
     known = suggestion_bank()["codes"].get(q.appliance_type or "", [])
     return {"read": read, "readable": not photo.get("error"), "quality": inp.photo_quality,
             "notes": photo_notes({"input": inp.model_dump(), "query": q.to_dict()}),
-            "known_codes": known[:60]}
+            "known_codes": known[:60], "matches": matches}
 
 
 # --------------------------------------------------------------------------- #
@@ -375,6 +391,9 @@ def rag_context(state: dict = Body(...)) -> dict:
     detail = (f"{len(ctx['sources'])} passages · {tk['context']} context tokens (budget {s.context_tokens}) vs "
               f"{tk['naive_top5_chunks']} for top-5 whole chunks: {tk['saved_pct']}% fewer · "
               f"{'enough evidence' if ctx['enough_evidence'] else 'NOT enough evidence: no LLM call'} · {_ms(t0)}")
+    if dmg.danger(q.damage):     # fixed safety answer in stage 6: the LLM is not asked
+        ctx["enough_evidence"] = False
+        detail += " · dangerous damage on the photo: fixed safety answer"
     if ctx["enough_evidence"]:   # same problem + same evidence asked before? reuse that answer (0 tokens)
         key = answer_cache.cache_key(state["query"], ctx)
         hit = store.cache_get(key, answer_cache.TTL_S)
@@ -418,7 +437,7 @@ def photo_notes(state: dict) -> list:
         else:
             notes.append({"level": "warn", "text": f"On the photo I read \u201c{read}\u201d, which isn't a code in "
                                                    f"these manuals. Check the display and type the code if you can."})
-    got = not err and any(photo.get(k) for k in ("error_code", "brand", "model"))
+    got = not err and any(photo.get(k) for k in ("error_code", "brand", "model", "message", "damage"))
     advice = quality.get("advice") or []
     if advice:
         notes.append({"level": "info" if got else "warn", "text": " ".join(advice[:2])})

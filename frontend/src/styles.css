@@ -897,3 +897,10 @@ a.wordmark{color:var(--ink);text-decoration:none}
   .g-foot{padding-left:16px;padding-right:16px}
   .g-foot .btn{font-size:16px;padding:10px 12px}
 }
+.pc-damage{margin:16px 0 0;padding:0;border:0;display:grid;gap:4px;min-width:0}
+.pc-damage legend{padding:0 0 4px;font-size:14px;font-weight:600}
+.pc-damage label{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:10px 12px;margin:0;border-radius:var(--radius-s);background:var(--fill);font-size:14px;color:var(--ink);cursor:pointer}
+.pc-damage input{flex:none;width:18px;height:18px;margin:1px 0 0;accent-color:var(--accent)}
+.pc-damage small{display:block}
+.photo-confirm .safety{margin:14px 0 0}
+.pc-damage a{color:var(--accent);text-decoration:none}

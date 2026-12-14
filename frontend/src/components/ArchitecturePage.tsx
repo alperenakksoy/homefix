@@ -609,6 +609,8 @@ function Compress({ s, budget, sys }: { s?: RagState; budget: number; sys: numbe
 }
 
 function Generate({ status, s, sys, ans, llmMs, model }: { status: Status; s?: RagState; sys: number; ans?: AnswerData; llmMs: number | null; model?: string }) {
+  if (status === "skip" && ans?.response.answer_mode === "danger") return <div className="callout warn"><Icon name="warning" /><div><b>No
+    language-model call.</b> The photo shows dangerous damage, so a fixed safety rule answered. Tokens used: 0.</div></div>;
   if (status === "skip") return <div className="callout"><Icon name="check" /><div><b>No language-model call.</b> Retrieval found no relevant
     evidence, so the pipeline answered "not found" by itself. Tokens used: 0.</div></div>;
   if (status === "run") return <p className="waiting"><span className="spinner" /> The language model is writing the answer…</p>;

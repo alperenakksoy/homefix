@@ -17,6 +17,7 @@ import re
 from typing import Dict, List, Optional
 from urllib.parse import quote
 
+from homefix import damage as dmg
 from homefix.ingestion.chunker import split_sentences
 from homefix.rag.query import STOPWORDS, Query
 
@@ -77,6 +78,7 @@ def support(step: str, passages: List[str]) -> float:
 def safety_note(q: Query, sources: List[dict]) -> str:
     text = (q.question + " " + " ".join(s.get("passage") or "" for s in sources)).lower()
     notes = ["Unplug the appliance (or switch off its circuit breaker) before opening any panel."]
+    notes += [a["text"] for a in map(dmg.advice, q.damage or []) if a and not a["danger"]]
     if re.search(r"refrigerant|compressor|sealed system|freon", text):
         notes.append("Refrigerant / sealed-system work needs a certified technician.")
     if re.search(r"smoke|burning smell|sparks?|electric shock|mains wiring", text):
@@ -198,7 +200,7 @@ def build_response(state: dict, llm_text: Optional[str], llm_error: Optional[str
         supports.append(sup)
         for sid in valid:
             cited[sid] = by_sid[sid]
-        steps.append({"text": st["text"], "citations": [by_sid[s]["cite"] for s in valid]})
+        steps.append({"text": st["text"], "citations": list(dict.fromkeys(by_sid[s]["cite"] for s in valid))})
     mean_sup = round(sum(supports) / len(supports), 2) if supports else 0.0
 
     if parsed["not_found"] or not steps:
@@ -214,9 +216,16 @@ def build_response(state: dict, llm_text: Optional[str], llm_error: Optional[str
                             f"word support {mean_sup:.0%} · confidence {conf:.2f} computed from retrieval scores"})
 
     manual_ev, forum_ev = evidence(sources, visual_pages)
+    note_text, risk = safety_note(q, sources), dmg.danger(q.damage)
+    if risk:     # fixed rule, like gas: dangerous damage never gets do-it-yourself steps
+        mode, steps, note, conf, note_text = "danger", [], "", 0.95, risk["advice"]
+        manual_ev, forum_ev = [], []
+        diagnosis = f"The photo shows {dmg.words(risk)}. This is not safe to use or to repair yourself."
+        trace[-2:] = [{"title": "5-6. Safety rule: dangerous damage", "detail": f"{dmg.words(risk)} -> fixed advice, no LLM call, no steps"}]
     return {"diagnosis": diagnosis + note, "confidence": conf,
             "extracted": {k: v for k, v in {"error_code": q.error_codes[0] if q.error_codes else None,
-                                            "brand": q.brand, "appliance_type": q.appliance_type}.items() if v},
-            "steps": steps, "safety_note": safety_note(q, sources),
+                                            "brand": q.brand, "appliance_type": q.appliance_type, "message": q.message,
+                                            "damage": [dmg.words(d) for d in q.damage or []]}.items() if v},
+            "steps": steps, "safety_note": note_text,
             "manual_evidence": manual_ev, "forum_evidence": forum_ev, "trace": trace,
             "help_links": help_links(q), "answer_mode": mode, "tokens": ctx.get("tokens", {})}

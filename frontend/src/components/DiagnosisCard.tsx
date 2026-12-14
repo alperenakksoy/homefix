@@ -34,7 +34,7 @@ export default function DiagnosisCard({ result, onGuide }: { result: DiagnoseRes
   const [done, setDone] = useState<boolean[]>([]);
   useEffect(() => setDone(result.steps.map(() => false)), [result]);
   const toggle = (i: number) => setDone((d) => d.map((v, j) => (j === i ? !v : v)));
-  const found = [x.brand, x.appliance_type, x.error_code && `error ${x.error_code}`].filter(Boolean).join(" · ");
+  const found = [x.brand, x.appliance_type, x.error_code && `error ${x.error_code}`, x.message && `“${x.message}”`, ...(x.damage ?? [])].filter(Boolean).join(" · ");
 
   return (
     <section className="card">

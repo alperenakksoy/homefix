@@ -90,7 +90,7 @@ export interface HelpLink {
 export interface DiagnoseResponse {
   diagnosis: string;
   confidence: number;        // 0..1
-  extracted: { error_code?: string; brand?: string; appliance_type?: string };
+  extracted: { error_code?: string; brand?: string; appliance_type?: string; message?: string; damage?: string[] };
   steps: FixStep[];
   safety_note?: string;
   manual_evidence: ManualEvidence[];
@@ -98,7 +98,7 @@ export interface DiagnoseResponse {
   trace: TraceStep[];
   help_links?: HelpLink[];
   /** llm = written by the model · extractive = model unavailable, manual sentences used · no_evidence = no model call */
-  answer_mode?: "llm" | "extractive" | "no_evidence";
+  answer_mode?: "llm" | "extractive" | "no_evidence" | "danger";   // danger = fixed safety advice, no steps
   /** Device, brand or error code not covered by the indexed manuals (shown above the answer). */
   coverage?: CoverageNote[];
   tokens?: { context: number; prompt: number; naive_top5_chunks: number; retrieved?: number; saved_pct: number };
@@ -112,7 +112,24 @@ export interface PhotoFacts {
   brand: string | null;
   model: string | null;
   description?: string | null;
+  message?: string | null;           // words on the display, when it shows no code
+  message_en?: string | null;        // the same in English (the manuals are English)
+  manual_hint?: string | null;       // the manual sentence the user picked as matching
+  damage?: Damage[];
 }
+
+/** Visible damage: described by the vision model, judged by rules (src/homefix/damage.py). */
+export interface Damage {
+  type: string;
+  part: string;
+  detail: string;
+  sure: boolean;
+  label?: string;
+  advice?: { danger: boolean; text: string } | null;
+}
+
+/** A manual sentence that contains the message on the display. */
+export interface MessageMatch { text: string; cite: string; manual_name: string; page: number; page_image_url: string }
 
 /** Answer of the "read the photo first" request (workflow 04 with read_only=1). */
 export interface PhotoRead {
@@ -120,6 +137,7 @@ export interface PhotoRead {
   readable: boolean;                 // false = the vision call failed (e.g. per-minute limit)
   quality: { issues: string[]; advice: string[] } | null;
   notes: CoverageNote[];
+  matches?: MessageMatch[];
   known_codes: string[];             // codes in this appliance's manuals (for the code field's suggestions)
 }
 

@@ -31,6 +31,7 @@ def cache_key(query: dict, context: dict) -> str:
         "codes": codes,
         # Without a code the wording is the problem description: keep its keywords (order-free)
         "words": [] if codes else sorted(set(re.findall(r"[a-z0-9]+", (query.get("search_text") or "").lower()))),
+        "seen": [query.get("message"), [(d["type"], d["part"]) for d in query.get("damage") or []]],
         "follow_up": query.get("follow_up") or "",
         "passages": [(s.get("cite"), s.get("passage")) for s in context.get("sources") or []],
     }
