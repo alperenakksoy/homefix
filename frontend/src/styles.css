@@ -904,3 +904,13 @@ a.wordmark{color:var(--ink);text-decoration:none}
 .pc-damage small{display:block}
 .photo-confirm .safety{margin:14px 0 0}
 .pc-damage a{color:var(--accent);text-decoration:none}
+
+/* ---------- photo: camera or library ---------- */
+.pp{margin:16px 0 0}
+.pp-label{font-size:14px;font-weight:500}
+.pp-label small{display:block;font-size:12px;font-weight:400;color:var(--muted)}
+.pp-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.pp-row .photo-pick{position:relative;flex:1 1 150px;justify-content:center;min-height:48px;margin:0;white-space:nowrap}
+.pp-row .photo-pick:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.pp.disabled{opacity:.45;pointer-events:none}
+@media (hover:hover) and (pointer:fine){ .pp-camera{display:none!important} }

@@ -22,6 +22,7 @@ phone-like photos (angle, glare, blur, noise, dark, sideways). Found and fixed:
   skips the LLM (n8n *Answer cached?*), and stage 6 still grounds the reused text. Hits on the same question, the same clicked
   suggestion or the same confirmed photo; different wording usually selects different sentences and is answered fresh.
   SQLite table `answer_cache`, 14 days, at most 2,000 answers. The live page shows "no language-model call".
+- **Photos from the phone's library**: every photo field offers "Take photo" and "Choose photo" (before, phones could only open the camera).
 - **Visible damage on photos.** The same vision call now lists physical damage (type, part, how sure). Rules in `damage.py`, not
   the model, decide what is dangerous: burnt or damaged electrics and cracked glass get fixed safety advice, no steps and no
   answer LLM call. Other damage (torn seal, blockage, limescale...) becomes part of the search. The user can untick wrong items.

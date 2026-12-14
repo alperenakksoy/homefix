@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addFurniture, getAssembly, identifyLabel, listFurniture, matchAssembly, removeFurniture } from "../api/assembly";
 import type { AssemblyManual, Furniture, PageMatch } from "../api/assembly";
+import PhotoPick from "./PhotoPick";
 import Icon from "./Icon";
 
 type Mode = "build" | "apart";
@@ -83,12 +84,8 @@ export default function AssemblyView({ onAsk }: { onAsk: (text: string) => void 
                 </button>
               </div>
               <div className="asm-or"><span>or</span></div>
-              <label className="photo-pick big" htmlFor="label-photo">
-                <Icon name="camera" size={20} />
-                <span>{busy === "label" ? "Reading the label…" : "Photograph the label"}<small>One vision-model call reads the number for you</small></span>
-                <input id="label-photo" type="file" accept="image/*" capture="environment" disabled={!!busy}
-                       onChange={(e) => { const f = e.target.files?.[0]; if (f) fromLabel(f); e.target.value = ""; }} />
-              </label>
+              <PhotoPick id="label-photo" label={busy === "label" ? "Reading the label…" : "Use a photo of the label"}
+                         hint="One vision-model call reads the number for you" disabled={!!busy} onPick={fromLabel} />
               {labelNote && <p className="meta ok-note"><Icon name="check" size={14} /> {labelNote}</p>}
               {busy === "fetch" && <p className="meta"><span className="spinner" /> Downloading the official PDF from ikea.com and indexing its pages. First time only, about 10 seconds.</p>}
               {error && <p className="form-error">{error}</p>}
@@ -260,11 +257,8 @@ function ManualViewer({ m, onClose, onAsk }: { m: AssemblyManual; onClose: () =>
             {m.photo_search === false && (
               <p className="meta preparing"><span className="spinner" /> Preparing photo search for these {m.step_pages} pages…</p>
             )}
-            <label className={"photo-pick" + (m.photo_search === false ? " disabled" : "")} htmlFor="where-photo">
-              <Icon name="image" size={18} /><span>{matching ? "Comparing…" : "Upload a photo"}</span>
-              <input id="where-photo" type="file" accept="image/*" capture="environment" disabled={matching || m.photo_search === false}
-                     onChange={(e) => { const f = e.target.files?.[0]; if (f) findPlace(f); e.target.value = ""; }} />
-            </label>
+            <PhotoPick id="where-photo" label={matching ? "Comparing…" : "Photo of the piece as it is now"}
+                       disabled={matching || m.photo_search === false} onPick={findPlace} />
             {matchError && <p className="form-error">{matchError}</p>}
             {matches && (
               <>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { suggest } from "../api/client";
 import type { CoverageNote, Suggestion } from "../api/types";
 import Icon from "./Icon";
+import PhotoPick from "./PhotoPick";
 
 interface Props {
   text: string;
@@ -85,13 +86,7 @@ export default function ProblemForm({ text, onText, image, onImage, onSubmit, di
         </div>
       )}
 
-      {/* capture="environment" opens the rear camera on phones */}
-      <label className="photo-pick" htmlFor="photo">
-        <Icon name="camera" size={18} />
-        <span>{image ? "Change photo" : "Add a photo of the display or the damage"} <span className="muted">optional</span></span>
-        <input id="photo" type="file" accept="image/*" capture="environment"
-               onChange={(e) => onImage(e.target.files?.[0] ?? null)} />
-      </label>
+      <PhotoPick id="photo" label={image ? "Change the photo" : "Add a photo of the display or the damage"} hint="Optional" disabled={running} onPick={onImage} />
       {preview && (
         <div className="photo-wrap">
           <img className="photo" src={preview} alt="Your uploaded photo" />
