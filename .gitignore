@@ -20,3 +20,8 @@ docs/guide/package*.json
 # ./homefix.sh pid files and logs
 .run/
 .DS_Store
+
+# Your own evaluation photos may show your home: kept local. Synthetic examples + labels are shared.
+data/eval/photos/*
+!data/eval/photos/labels.json
+!data/eval/photos/synthetic_*

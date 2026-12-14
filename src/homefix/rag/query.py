@@ -37,6 +37,44 @@ display issue""".split())
 MODEL_RE = re.compile(r"\b(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])[A-Z0-9][A-Z0-9-]{5,}\b")
 
 
+# Characters a vision model (or a 7-segment display) mixes up. Both directions.
+_CONFUSABLE = [("O", "0"), ("D", "0"), ("Q", "0"), ("I", "1"), ("L", "1"), ("Z", "2"), ("S", "5"),
+               ("G", "6"), ("B", "8"), ("T", "7"), ("E", "F"), ("U", "0")]
+_ALT: Dict[str, set] = {}
+for _a, _b in _CONFUSABLE:
+    _ALT.setdefault(_a, {_a}).add(_b)
+    _ALT.setdefault(_b, {_b}).add(_a)
+
+
+def correct_code(raw: str, known: Iterable[str]) -> Optional[str]:
+    """A code read from a photo, snapped to a code that exists in the manuals.
+
+    "E3O" -> "E30", "F21" -> "E21" (when only E21 is known), "E:21-30" -> "E21".
+    Returns the code unchanged when it is already known, the ONE closest known code
+    (fewest swapped characters, at most 2), or None when nothing fits or two codes fit
+    equally (better no code than the wrong page)."""
+    known = {k.upper() for k in known}
+    found = find_error_codes(raw.upper())
+    tries = found or [re.sub(r"[^A-Z0-9]", "", raw.upper())]
+    for t in tries:
+        if t in known:
+            return t
+    best: Dict[int, set] = {}
+    for t in tries:
+        if not 1 < len(t) <= 6:
+            continue
+        for k in known:
+            if len(k) != len(t):
+                continue
+            diffs = [(a, b) for a, b in zip(t, k) if a != b]
+            if len(diffs) <= 2 and all(b in _ALT.get(a, ()) for a, b in diffs):
+                best.setdefault(len(diffs), set()).add(k)
+    if best:
+        top = best[min(best)]
+        return next(iter(top)) if len(top) == 1 else None
+    return (found or [None])[0]       # a well-formed code that the manuals don't list: keep it, coverage warns
+
+
 @dataclass
 class Query:
     question: str                       # what the user wrote (no system notes)
@@ -48,6 +86,7 @@ class Query:
     appliance_type: Optional[str] = None
     follow_up: Optional[str] = None     # what was already tried
     photo_note: Optional[str] = None    # what the vision model saw (one sentence)
+    photo_read: Optional[str] = None    # the code exactly as the vision model read it, when we corrected it
     origin: Dict[str, str] = field(default_factory=dict)   # field -> text|photo|memory|category
 
     def to_dict(self) -> dict:
@@ -86,7 +125,7 @@ def _find_model(text: str, codes: List[str]) -> Optional[str]:
 
 def analyze(text: str, category: Optional[str] = None, photo: Optional[dict] = None,
             memory: Optional[str] = None, follow_up: Optional[str] = None,
-            known_brands: Iterable[str] = ()) -> Query:
+            known_brands: Iterable[str] = (), known_codes: Optional[Dict[str, List[str]]] = None) -> Query:
     text = (text or "").strip()
     photo = {k: _clean(v) for k, v in (photo or {}).items()} if photo and not photo.get("error") else {}
     brands = list(known_brands) + COMMON_BRANDS
@@ -101,12 +140,7 @@ def analyze(text: str, category: Optional[str] = None, photo: Optional[dict] = N
     topic = f"{text} {earlier_q or ''}".strip()
 
     codes = find_error_codes(topic)
-    if photo.get("error_code"):
-        for c in find_error_codes(photo["error_code"]) or [re.sub(r"[\s:\-]", "", photo["error_code"].upper())]:
-            if c not in codes:
-                codes.append(c)
-                origin["error_code"] = "photo"
-    if codes and "error_code" not in origin:
+    if codes:
         origin["error_code"] = "text"
 
     brand = _find_brand(topic, brands)
@@ -133,6 +167,24 @@ def analyze(text: str, category: Optional[str] = None, photo: Optional[dict] = N
     elif photo.get("appliance_type"):
         appliance, origin["appliance_type"] = photo["appliance_type"].lower(), "photo"
 
+    # The code on the photo, checked against the codes in this appliance's manuals
+    photo_read = None
+    if photo.get("error_code"):
+        raw = photo["error_code"]
+        if known_codes is not None:
+            pool = known_codes.get(appliance, []) if appliance else [c for v in known_codes.values() for c in v]
+            c = correct_code(raw, pool)
+        else:
+            c = (find_error_codes(raw.upper()) or [re.sub(r"[\s:\-]", "", raw.upper())])[0]
+        if c and c not in codes:
+            origin["error_code"] = "text + photo" if codes else "photo"
+            codes.append(c)
+            if c != re.sub(r"[^A-Z0-9]", "", raw.upper()) and c not in find_error_codes(raw.upper()):
+                photo_read = raw
+                origin["error_code"] += f" (read as {raw})"
+        elif not c:                    # read something that matches no code: say so, search without it
+            photo_read = raw
+
     # Keywords for BM25: brand/appliance are filters, stopwords are noise, codes are gold.
     drop = STOPWORDS | {w.lower() for w in (brand or "").split()} | \
         {w for ws in APPLIANCE_WORDS.get(appliance or "", []) for w in ws.lower().split()}
@@ -147,5 +199,5 @@ def analyze(text: str, category: Optional[str] = None, photo: Optional[dict] = N
 
     return Query(question=text or (earlier_q or ""), search_text=search_text, semantic_text=semantic.strip(),
                  error_codes=codes, brand=brand, model=model, appliance_type=appliance,
-                 follow_up=(follow_up or None) and follow_up[:300], photo_note=photo.get("description"),
+                 follow_up=(follow_up or None) and follow_up[:300], photo_note=photo.get("description"), photo_read=photo_read,
                  origin=origin)

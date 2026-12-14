@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.1.0 (unreleased): photo robustness
+Tested the Diagnose photo path end to end for the first time since the switch to Groq's vision model, with
+phone-like photos (angle, glare, blur, noise, dark, sideways). Found and fixed:
+- **Silent failures.** Each photo sent ~4,300 image tokens (photo + a manual page) against a 7,000/minute free
+  limit, so a 2nd photo within a minute failed and the user just got a vague answer. Now the manual page goes
+  along only when CLIP says the photo really shows it (≥ 0.75: ~1,900 tokens per photo), and when the limit is hit
+  the workflow waits the seconds Groq names and retries once (Groq offers only one vision model, so no backup).
+  If it still fails, the answer says so: "wait 30 s or type the code".
+- **Photo quality check** (image statistics, no model): small, dark (judged on the highlights, so a lit display
+  in a dark room passes), washed out, blurry (denoised edge strength). Shown as advice on the answer and in the trace.
+- **Upright photos**: EXIF rotation applied in the API and in the browser. Dark photos are contrast-lifted
+  before the vision model sees them.
+- **Misread codes corrected** against the codes in that appliance's manuals ("E3O" → E30, "F21" → E21): one
+  closest code or none, never a guess between two. The answer tells the user what was read and what was used.
+- HEIC photos in browsers that can't open them: a clear message instead of a failure.
+- `scripts/eval_photos.py`: real photos through the real workflow, scored on code, brand and manual
+  (`data/eval/photos/labels.json`; your own photos stay out of git). `docs/EVAL_PHOTOS.md`.
+- `./homefix.sh workflows`: loads the workflow files into the running n8n correctly (an import without the
+  workflow id creates an inactive copy, and n8n 2.x runs the published version, not the draft).
+
 ## 1.0.0 — 2026-12-14
 First complete release (branch `feature/multimodal-agent`).
 

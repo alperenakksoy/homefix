@@ -7,6 +7,7 @@
 #   ./homefix.sh stop      stop the API and the page (add --all to also stop Docker containers)
 #   ./homefix.sh restart   stop + start (after changing the code)
 #   ./homefix.sh logs      follow the API and page logs
+#   ./homefix.sh workflows load n8n/workflows/04 + 05 into n8n (after editing them), publish and restart n8n
 #
 # Logs: .run/api.log and .run/web.log. First-time setup (install, index, n8n): see docs/HomeFix_Guide.pdf, chapter 8.
 set -uo pipefail
@@ -87,12 +88,31 @@ share() {
   else cloudflared tunnel --no-autoupdate --url "$WEB_URL"; fi
 }
 
+# Load the workflow files into the RUNNING workflows. Two n8n traps this avoids:
+#  - a file without an "id" is imported as a NEW, inactive copy (the live one stays old);
+#  - n8n 2.x runs the PUBLISHED version: an import alone changes only the draft.
+workflows() {
+  local C=homefix_murag_project-n8n-1 tmp
+  .venv/bin/python scripts/check_workflows.py >/dev/null || { red "check_workflows.py failed: fix the Code nodes first"; return 1; }
+  for pair in "04-diagnose-rag:hfRagPipeline04" "05-assembly-identify:hfAssemblyId05"; do
+    tmp=$(mktemp); python3 -c "import json,sys,uuid; w=json.load(open(sys.argv[1])); w['id']=sys.argv[2]; w['versionId']=str(uuid.uuid4()); json.dump(w,open(sys.argv[3],'w'))" \
+      "n8n/workflows/${pair%%:*}.json" "${pair##*:}" "$tmp"
+    chmod 644 "$tmp"; docker cp "$tmp" "$C:/tmp/wf.json" >/dev/null && rm -f "$tmp"
+    docker exec "$C" n8n import:workflow --input=/tmp/wf.json >/dev/null 2>&1 \
+      && docker exec "$C" n8n publish:workflow --id="${pair##*:}" >/dev/null 2>&1 \
+      && green "✓ ${pair%%:*} loaded and published" || red "✗ ${pair%%:*} failed"
+  done
+  docker exec -u root "$C" rm -f /tmp/wf.json
+  docker restart "$C" >/dev/null && wait_for http://localhost:5678/healthz 60 && green "✓ n8n restarted"
+}
+
 case "${1:-}" in
   start) start ;;
   status) status ;;
   stop) stop "${2:-}" ;;
   restart) stop >/dev/null; sleep 1; start ;;
   share) share ;;
+  workflows) workflows ;;
   logs) tail -f "$RUN/api.log" "$RUN/web.log" ;;
-  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

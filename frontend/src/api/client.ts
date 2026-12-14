@@ -49,7 +49,16 @@ export async function uploadManual(req: UploadManualRequest): Promise<Manual> {
  * a display. Downscale to max 1280 px JPEG in the browser before uploading.
  */
 export async function shrinkImage(file: File, maxSide = 1280): Promise<Blob> {
-  const bmp = await createImageBitmap(file);
+  let bmp: ImageBitmap;
+  try {
+    // Turn the pixels upright HERE: the canvas copy below drops the EXIF "rotate" tag phones rely on.
+    bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    const heic = /hei[cf]$/i.test(file.name) || /hei[cf]/i.test(file.type);
+    throw new Error(heic
+      ? "This browser can't open HEIC photos. Send it as JPEG: on iPhone, Settings › Camera › Formats › Most Compatible, or take a screenshot of the photo and send that."
+      : "That file couldn't be opened as a photo. Try a JPEG or PNG.");
+  }
   const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bmp.width * scale);

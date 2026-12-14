@@ -1,0 +1,8 @@
+{
+  "photos": [
+    {"file": "synthetic_midea_E30.jpg", "appliance_type": "washer", "text": "", "error_code": "E30", "brand": "Midea", "manual": "midea-"},
+    {"file": "synthetic_bosch_E21.jpg", "appliance_type": "dishwasher", "text": "", "error_code": "E21", "brand": "Bosch", "manual": "bosch-"},
+    {"file": "synthetic_midea_E30_dark_blurry.jpg", "appliance_type": "washer", "text": "", "error_code": "E30", "brand": "Midea", "manual": "midea-"},
+    {"file": "synthetic_bosch_E21_exif_rotated.jpg", "appliance_type": "dishwasher", "text": "", "error_code": "E21", "brand": "Bosch", "manual": "bosch-"}
+  ]
+}

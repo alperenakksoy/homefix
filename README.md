@@ -60,6 +60,7 @@ stories** (Reddit, iFixit, YouTube).
 ./homefix.sh status     # checks every part, including n8n workflows 04/05
 ./homefix.sh share      # temporary public link for teammates (Cloudflare)
 ./homefix.sh stop       # (restart after code changes; logs to follow the logs)
+./homefix.sh workflows  # after editing n8n/workflows/*.json: load + publish them in n8n
 ```
 Exact tested versions: `requirements.lock` (Python) and the pinned images in `docker-compose.yml`.
 
@@ -81,6 +82,7 @@ python scripts/ingest_catalog.py              # download + index the manuals (to
 python scripts/seed_sample.py                 # community posts/videos (data/community/*.json)
 python scripts/index_page_images.py           # CLIP vectors of every manual page
 python scripts/eval_rag.py                    # retrieval evaluation -> docs/EVAL_RESULTS.md
+python scripts/eval_photos.py                 # photos through the real workflow -> docs/EVAL_PHOTOS.md
 # after changing chunking/embedders: python scripts/reindex.py --recreate   (~15 min, from the local PDFs)
 
 # 4. API (keep running)
@@ -117,7 +119,7 @@ src/homefix/
   memory.py       SQLite history + remembered appliances
   ingestion/      pdf_renderer.py  chunker.py (sentence/token chunks, error codes)  embedders.py (bge-small, BM25)  pipeline.py
   vectorstore/    collections.py (schema)  store.py (writes)
-scripts/          ingest_catalog.py  reindex.py  eval_rag.py  index_page_images.py  seed_sample.py  check_workflows.py  init_qdrant.py
+scripts/          ingest_catalog.py  reindex.py  eval_rag.py  eval_photos.py  index_page_images.py  seed_sample.py  check_workflows.py  init_qdrant.py
 n8n/workflows/    01-hello (workshop)  02-diagnose-agent (older agent version)  03-list-manuals (superseded)  04-diagnose-rag (current)
 data/eval/        queries.json (retrieval eval set)
 frontend/src/     App.tsx  api/ (types = contract, client, mock)  components/

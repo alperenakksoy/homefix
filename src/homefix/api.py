@@ -197,14 +197,22 @@ class AnalyzeIn(BaseModel):
     follow_up: Optional[str] = None
     photo: Optional[dict] = None           # what the vision model read: error_code, brand, model, ...
     visual_pages: List[dict] = []          # CLIP matches for the photo
+    photo_quality: Optional[dict] = None   # blur / dark / small check of the photo (vision.photo_quality)
     client_id: Optional[str] = None        # anonymous browser id: lets each live page follow its own questions
 
 
 @app.post("/rag/analyze")
 def rag_analyze(inp: AnalyzeIn) -> dict:
     t0 = time.perf_counter()
-    q = analyze(inp.text, _clean(inp.category), inp.photo, inp.memory, inp.follow_up, known_brands())
+    q = analyze(inp.text, _clean(inp.category), inp.photo, inp.memory, inp.follow_up, known_brands(),
+                suggestion_bank()["codes"])
     found = [f"{k}={getattr(q, k) if k != 'error_code' else ','.join(q.error_codes)} ({v})" for k, v in q.origin.items()]
+    if inp.photo_quality:
+        found.append("photo quality: " + (", ".join(inp.photo_quality.get("issues") or []) or "ok"))
+    if (inp.photo or {}).get("error"):
+        found.append("photo not read (vision call failed)")
+    elif (inp.photo or {}).get("retried"):
+        found.append("photo read on the 2nd try (waited for the vision model's per-minute limit)")
     out = {"run_id": uuid.uuid4().hex[:12], "input": inp.model_dump(), "query": q.to_dict(),
            "trace": [{"title": "1. Query understanding (rules, no LLM)",
                       "detail": f"{'; '.join(found) or 'no code/brand/model found'} · keywords: \"{q.search_text}\" · {_ms(t0)}"}]}
@@ -270,6 +278,39 @@ class AnswerIn(BaseModel):
     llm_skipped: bool = False
 
 
+def photo_notes(state: dict) -> list:
+    """What went right or wrong with the user's photo, in words they can act on."""
+    inp, q = state.get("input") or {}, state.get("query") or {}
+    photo, quality = inp.get("photo"), inp.get("photo_quality") or {}
+    if photo is None and not quality:
+        return []                                       # no photo with this question
+    photo, notes = photo or {}, []
+    err = str(photo.get("error") or "")
+    if err:
+        busy = re.search(r"rate.?limit|429|tokens per minute|TPM|ITPM", err, re.I)
+        notes.append({"level": "warn", "text": (
+            "Your photo wasn't read: the free vision model is at its per-minute limit. Wait about 30 seconds "
+            "and ask again, or type the code from the display." if busy else
+            "Your photo couldn't be read this time. Type the code or model from the display, or try again.")})
+    read = q.get("photo_read")
+    if read and read.upper().replace(" ", "") not in [c.upper() for c in q.get("error_codes") or []]:
+        if (q.get("origin") or {}).get("error_code", "").startswith(("photo", "text + photo")) and \
+                f"read as {read}" in q["origin"]["error_code"]:
+            notes.append({"level": "info", "text": f"On the photo I read \u201c{read}\u201d; the closest code in "
+                                                   f"your manuals is {q['error_codes'][-1]}, so I used that."})
+        else:
+            notes.append({"level": "warn", "text": f"On the photo I read \u201c{read}\u201d, which isn't a code in "
+                                                   f"these manuals. Check the display and type the code if you can."})
+    got = not err and any(photo.get(k) for k in ("error_code", "brand", "model"))
+    advice = quality.get("advice") or []
+    if advice:
+        notes.append({"level": "info" if got else "warn", "text": " ".join(advice[:2])})
+    elif not err and not got and not q.get("error_codes"):
+        notes.append({"level": "info", "text": "No code, brand or model was visible on the photo. If the display "
+                                               "shows a code, a close-up of it helps most."})
+    return notes
+
+
 @app.post("/rag/answer")
 def rag_answer(inp: AnswerIn) -> dict:
     t0 = time.perf_counter()
@@ -280,6 +321,7 @@ def rag_answer(inp: AnswerIn) -> dict:
                            if n["level"] in ("warn", "missing")]
     except Exception:
         res["coverage"] = []
+    res["coverage"] = photo_notes(inp.state) + res["coverage"]
     bus.publish(inp.state.get("run_id", "?"), "answer",
                 {"response": res, "llm_text": inp.llm_text, "llm_error": inp.llm_error, "llm_skipped": inp.llm_skipped},
                 _elapsed(t0), client=_client(inp.state))
@@ -508,9 +550,14 @@ class ImageSearchRequest(BaseModel):
 def search_images(req: ImageSearchRequest) -> dict:
     from homefix import vision
     appliance = _clean(req.appliance_type)
-    runs = []
+    runs, photo, quality = [], None, None
     if req.image_b64:
-        runs.append(vision.search_pages(client, s, vision.embed_images([vision.decode_image(req.image_b64)])[0], appliance, req.k * 2))
+        try:
+            photo = vision.decode_image(req.image_b64)        # upright (EXIF), RGB
+        except Exception:
+            raise HTTPException(400, "That file isn't a photo we can open. Send a JPEG or PNG.")
+        quality = vision.photo_quality(photo)
+        runs.append(vision.search_pages(client, s, vision.embed_images([photo])[0], appliance, req.k * 2))
     if _clean(req.query):
         runs.append(vision.search_pages(client, s, vision.embed_text(req.query), appliance, req.k * 2))
     if not runs:
@@ -530,10 +577,15 @@ def search_images(req: ImageSearchRequest) -> dict:
         "page_image_url": f"/pages/{e['hit'].payload['manual_id']}/page_{e['hit'].payload['page_no']:04d}.png",
     } for e in best]
     out = {"results": results}
-    if req.image_b64:      # a user's photo: the start of a question with a photo
-        bus.publish(photo_key(_clean(req.client_id)), "image", {"results": results}, None, client=_clean(req.client_id))
-    if req.include_top_image and best:
-        out["top_page_b64"] = vision.page_jpeg_b64(best[0]["hit"].payload["image_path"])
+    if photo is not None:  # a user's photo: the start of a question with a photo
+        out["quality"] = quality
+        # What the vision model gets: small (fewer image tokens), upright, contrast lifted when dark
+        out["photo_b64"] = vision.vision_jpeg_b64(photo, brighten="dark" in quality["issues"])
+        bus.publish(photo_key(_clean(req.client_id)), "image", {"results": results, "quality": quality}, None,
+                    client=_clean(req.client_id))
+    # The best page goes along only when it really looks like the photo (else ~700 image tokens for nothing)
+    if req.include_top_image and best and (photo is None or best[0]["sim"] >= vision.PAGE_SIM_FOR_VISION):
+        out["top_page_b64"] = vision.page_jpeg_b64(best[0]["hit"].payload["image_path"], max_side=640)
     return out
 
 

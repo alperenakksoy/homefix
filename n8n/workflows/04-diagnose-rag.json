@@ -97,7 +97,7 @@
         "url": "https://api.groq.com/openai/v1/chat/completions",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ (() => {\n  const prep = $('Prepare input').first().json;\n  const page = ($json.results || [])[0];\n  const content = [\n    { type: 'text', text: 'Image 1 is a photo from someone whose home appliance has a problem.' + ($json.top_page_b64 ? ' Image 2 is the manual page that looks most similar (' + page.manual_id + ' page ' + page.page_no + ').' : '') + ' Reply with ONLY a JSON object: {\"error_code\": code exactly as shown on the display or null, \"brand\": brand or null, \"model\": model number or null, \"appliance_type\": one of washer, dryer, dishwasher, fridge, tv, oven, other, or null, \"description\": one short sentence about what you see in image 1 (lights, water, damage)' + ($json.top_page_b64 ? ', \"page_relevant\": true if image 2 helps with this problem, else false, \"page_notes\": if relevant, what image 2 says or shows that helps (max 2 sentences), else null' : '') + '}' },\n    { type: 'image_url', image_url: { url: 'data:' + (prep.mime || 'image/jpeg') + ';base64,' + prep.image_b64 } },\n  ];\n  if ($json.top_page_b64) content.push({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + $json.top_page_b64 } });\n  return JSON.stringify({ model: 'qwen/qwen3.8-27b', temperature: 0, max_tokens: 600, messages: [{ role: 'user', content }] });\n})() }}",
+        "jsonBody": "={{ (() => {\n  const prep = $('Prepare input').first().json;\n  const page = ($json.results || [])[0];\n  const content = [\n    { type: 'text', text: 'Image 1 is a photo from someone whose home appliance has a problem.' + ($json.top_page_b64 ? ' Image 2 is the manual page that looks most similar (' + page.manual_id + ' page ' + page.page_no + ').' : '') + ' Reply with ONLY a JSON object: {\"error_code\": code exactly as shown on the display or null, \"brand\": brand or null, \"model\": model number or null, \"appliance_type\": one of washer, dryer, dishwasher, fridge, tv, oven, other, or null, \"description\": one short sentence about what you see in image 1 (lights, water, damage)' + ($json.top_page_b64 ? ', \"page_relevant\": true if image 2 helps with this problem, else false, \"page_notes\": if relevant, what image 2 says or shows that helps (max 2 sentences), else null' : '') + '}' },\n    // the API's copy: upright, <=768 px (fewer image tokens), brightened if dark\n    { type: 'image_url', image_url: { url: $json.photo_b64 ? 'data:image/jpeg;base64,' + $json.photo_b64 : 'data:' + (prep.mime || 'image/jpeg') + ';base64,' + prep.image_b64 } },\n  ];\n  if ($json.top_page_b64) content.push({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + $json.top_page_b64 } });\n  return JSON.stringify({ model: 'qwen/qwen3.8-27b', temperature: 0, max_tokens: 600, messages: [{ role: 'user', content }] });\n})() }}",
         "options": {
           "response": {
             "response": {
@@ -126,7 +126,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// One JSON body for stage 1: the user's text + what the photo steps found.\nconst prep = $('Prepare input').first().json;\nlet photo = null, visual_pages = [];\ntry { visual_pages = $('Image retrieval (CLIP)').first().json.results || []; } catch (e) { /* no photo */ }\ntry {\n  const r = $('Read photo (vision LLM)').first().json;\n  if (r.choices) {\n    const c = String((r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '').replace(/<think>[\\s\\S]*?<\\/think>/g, '');\n    try { photo = JSON.parse(c.match(/\\{[\\s\\S]*\\}/)[0]); } catch (e) { photo = { description: c.slice(0, 200) }; }\n  } else if (r.error) {\n    photo = { error: String(r.error.message || JSON.stringify(r.error)).slice(0, 200) };\n  }\n} catch (e) { /* no photo */ }\nvisual_pages = visual_pages.map(v => ({ manual_id: v.manual_id, brand: v.brand, model: v.model, page_no: v.page_no,\n                                        similarity: v.similarity, page_image_url: v.page_image_url }));\nreturn [{ json: { text: prep.text, category: prep.category || null, memory: prep.memory || null,\n                  follow_up: prep.follow_up || null, photo, visual_pages,\n                  client_id: prep.client_id || null } }];\n"
+        "jsCode": "// One JSON body for stage 1: the user's text + what the photo steps found.\nconst prep = $('Prepare input').first().json;\nlet photo = null, visual_pages = [];\nlet photo_quality = null;\ntry {\n  const clip = $('Image retrieval (CLIP)').first().json;\n  visual_pages = clip.results || [];\n  photo_quality = clip.quality || null;            // blur / dark / small check (no model)\n  if (clip.error) photo = { error: 'image search: ' + String(clip.error.message || clip.error).slice(0, 150) };\n} catch (e) { /* no photo */ }\n// The first read, or the retry after waiting out the per-minute limit\nconst reads = [];\nfor (const name of ['Read photo (vision LLM)', 'Read photo (retry)']) {\n  try { reads.push({ name, r: $(name).first().json }); } catch (e) { /* that node did not run */ }\n}\nconst ok = reads.find(x => x.r && x.r.choices);\nif (ok) {\n  const c = String((ok.r.choices[0] && ok.r.choices[0].message && ok.r.choices[0].message.content) || '').replace(/<think>[\\s\\S]*?<\\/think>/g, '');\n  try { photo = JSON.parse(c.match(/\\{[\\s\\S]*\\}/)[0]); } catch (e) { photo = { description: c.slice(0, 200) }; }\n  if (ok.name !== 'Read photo (vision LLM)') photo.retried = true;\n} else if (reads.length && reads[reads.length - 1].r && reads[reads.length - 1].r.error) {\n  const r = reads[reads.length - 1].r;   // the last attempt's error\n  photo = { error: String(r.error.message || JSON.stringify(r.error)).slice(0, 200) };\n}\nvisual_pages = visual_pages.map(v => ({ manual_id: v.manual_id, brand: v.brand, model: v.model, page_no: v.page_no,\n                                        similarity: v.similarity, page_image_url: v.page_image_url }));\nreturn [{ json: { text: prep.text, category: prep.category || null, memory: prep.memory || null,\n                  follow_up: prep.follow_up || null, photo, visual_pages, photo_quality,\n                  client_id: prep.client_id || null } }];\n"
       },
       "name": "Collect input",
       "type": "n8n-nodes-base.code",
@@ -398,9 +398,9 @@
     },
     {
       "parameters": {
-        "content": "### Multimodal input\nPhoto → **CLIP** finds manual pages that look like it (image→image retrieval). The vision LLM reads the error code / brand from the photo **and** the best-matching page.",
+        "content": "### Multimodal input\nPhoto → API: upright (EXIF), **quality check** (blur / dark / small), **CLIP** finds manual pages that look like it. The vision LLM reads code / brand (+ the page only if CLIP ≥ 0.75). At its per-minute limit (Groq has one vision model) → **wait** the seconds Groq names, retry once.",
         "height": 170,
-        "width": 420,
+        "width": 460,
         "color": 6
       },
       "name": "Note 19",
@@ -507,6 +507,89 @@
         180
       ],
       "id": "n25"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "vb1",
+              "leftValue": "={{ /rate.?limit|over capacity|tokens per minute|\\b(429|503)\\b/i.test(JSON.stringify($json.error || '')) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "Vision busy?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        -260
+      ],
+      "id": "n05b"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => {\n  const prep = $('Prepare input').first().json;\n  const clip = $('Image retrieval (CLIP)').first().json;   // same photo + page, same model, after the wait\n  const page = (clip.results || [])[0];\n  const content = [\n    { type: 'text', text: 'Image 1 is a photo from someone whose home appliance has a problem.' + (clip.top_page_b64 ? ' Image 2 is the manual page that looks most similar (' + page.manual_id + ' page ' + page.page_no + ').' : '') + ' Reply with ONLY a JSON object: {\"error_code\": code exactly as shown on the display or null, \"brand\": brand or null, \"model\": model number or null, \"appliance_type\": one of washer, dryer, dishwasher, fridge, tv, oven, other, or null, \"description\": one short sentence about what you see in image 1 (lights, water, damage)' + (clip.top_page_b64 ? ', \"page_relevant\": true if image 2 helps with this problem, else false, \"page_notes\": if relevant, what image 2 says or shows that helps (max 2 sentences), else null' : '') + '}' },\n    // the API's copy: upright, <=768 px (fewer image tokens), brightened if dark\n    { type: 'image_url', image_url: { url: clip.photo_b64 ? 'data:image/jpeg;base64,' + clip.photo_b64 : 'data:' + (prep.mime || 'image/jpeg') + ';base64,' + prep.image_b64 } },\n  ];\n  if (clip.top_page_b64) content.push({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + clip.top_page_b64 } });\n  return JSON.stringify({ model: 'qwen/qwen3.8-27b', temperature: 0, max_tokens: 600, messages: [{ role: 'user', content }] });\n})() }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "groqApi"
+      },
+      "name": "Read photo (retry)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        -420
+      ],
+      "id": "n05c",
+      "credentials": {
+        "groqApi": {
+          "id": "APEsaeBJEju9DcQc",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": "={{ Math.min(40, Math.ceil(Number((JSON.stringify($json.error || '').match(/try again in ([\\d.]+)s/) || [0, 20])[1])) + 1) }}",
+        "unit": "seconds"
+      },
+      "name": "Wait for vision quota",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        -420
+      ],
+      "id": "n05d",
+      "webhookId": "6f1c2a9e-4b7d-4c1e-9a55-0d3b8e2f7a10"
     }
   ],
   "connections": {
@@ -547,7 +630,7 @@
       "main": [
         [
           {
-            "node": "Collect input",
+            "node": "Vision busy?",
             "type": "main",
             "index": 0
           }
@@ -702,6 +785,46 @@
           {
             "node": "5. Generate answer (LLM)",
             "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vision busy?": {
+      "main": [
+        [
+          {
+            "node": "Wait for vision quota",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Collect input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for vision quota": {
+      "main": [
+        [
+          {
+            "node": "Read photo (retry)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read photo (retry)": {
+      "main": [
+        [
+          {
+            "node": "Collect input",
+            "type": "main",
             "index": 0
           }
         ]
