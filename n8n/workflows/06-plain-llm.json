@@ -1,0 +1,214 @@
+{
+  "name": "06 - Plain LLM (no RAG, for comparison)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "plain-llm",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "p0x0",
+      "webhookId": "homefix-plain-llm"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The question only: no manual pages, no memory. Same gas rule as the main pipeline (no AI for emergencies).\nconst body = $input.first().json.body || {};\nconst text = String(body.text || '').trim().slice(0, 400);\nconst category = String(body.appliance_type || '').trim().slice(0, 40);\nconst skip = !text ? 'empty' : /\\b(gas|propane|carbon monoxide|co alarm)\\b/i.test(text) ? 'gas' : null;\nconst system = \"You are a home-appliance repair assistant.\\nReply in exactly this format, nothing else:\\nDIAGNOSIS: <1-2 sentences: the most likely cause>\\nSTEP: <one instruction>\\nSTEP: <next instruction>\\nRules: 2-5 STEP lines. If you do not know the answer, reply only: DIAGNOSIS: NOT_FOUND. Never give repair steps for gas, refrigerant or mains wiring.\";\nconst user = 'Question: ' + text + (category ? '\\nKnown: appliance ' + category : '');\nreturn [{ json: { text, skip, system, user } }];\n"
+      },
+      "name": "Question only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "p220x0"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a1",
+              "leftValue": "={{ !$json.skip }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "Ask a model?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "p440x0"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "groqApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'openai/gpt-oss-20b', temperature: 0.1, max_tokens: 1024, messages: [{ role: 'system', content: $json.system }, { role: 'user', content: $json.user }] }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "name": "Plain LLM (no retrieval)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        -100
+      ],
+      "id": "p660x100",
+      "credentials": {
+        "groqApi": {
+          "id": "APEsaeBJEju9DcQc",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Keep what the page shows: the raw answer, the tokens, or the reason there is none.\nconst r = $input.first().json;\nif (r.skip) return [{ json: { text: null, error: r.skip === 'gas' ? 'Gas questions never go to a language model.' : 'Type a question.' } }];\nif (!r.choices) return [{ json: { text: null, error: String((r.error && r.error.message) || 'The model did not answer.').replace(/org_\\w+/g, '…').slice(0, 300) } }];\nconst text = String((r.choices[0].message && r.choices[0].message.content) || '').trim();\nreturn [{ json: { text: text || null, error: text ? null : 'The model returned an empty answer.', model: r.model,\n                  tokens: { input: r.usage && r.usage.prompt_tokens, output: r.usage && r.usage.completion_tokens } } }];\n"
+      },
+      "name": "Shape answer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "id": "p880x0"
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {}
+      },
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        0
+      ],
+      "id": "p1100x0"
+    },
+    {
+      "parameters": {
+        "content": "## The control group: a language model WITHOUT retrieval\nSame model, temperature and answer format as workflow 04, but it sees only the question: no manual pages, so nothing to cite or verify. The page /architecture shows both answers side by side.",
+        "width": 620,
+        "height": 160
+      },
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -300
+      ],
+      "id": "p0x300"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Question only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Question only": {
+      "main": [
+        [
+          {
+            "node": "Ask a model?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask a model?": {
+      "main": [
+        [
+          {
+            "node": "Plain LLM (no retrieval)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Shape answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plain LLM (no retrieval)": {
+      "main": [
+        [
+          {
+            "node": "Shape answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shape answer": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

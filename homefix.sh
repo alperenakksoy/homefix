@@ -2,12 +2,12 @@
 # HomeFix in one command (macOS / Linux; on Windows use WSL or Git Bash).
 #
 #   ./homefix.sh start     Docker (Qdrant + n8n), the API (:8000) and the page (:5173), in the background
-#   ./homefix.sh status    what is running, and whether n8n's workflows 04 and 05 are active
+#   ./homefix.sh status    what is running, and whether n8n's workflows 04-06 are active
 #   ./homefix.sh share     a temporary public https link for teammates (Cloudflare quick tunnel; Ctrl+C stops it)
 #   ./homefix.sh stop      stop the API and the page (add --all to also stop Docker containers)
 #   ./homefix.sh restart   stop + start (after changing the code)
 #   ./homefix.sh logs      follow the API and page logs
-#   ./homefix.sh workflows load n8n/workflows/04 + 05 into n8n (after editing them), publish and restart n8n
+#   ./homefix.sh workflows load n8n/workflows/04-06 into n8n (after editing them), publish and restart n8n
 #
 # Logs: .run/api.log and .run/web.log. First-time setup (install, index, n8n): see docs/HomeFix_Guide.pdf, chapter 8.
 set -uo pipefail
@@ -58,7 +58,7 @@ status() {
   check "Page" "$WEB_URL"
   if docker ps --format '{{.Names}}' 2>/dev/null | grep -q n8n; then
     active=$(docker exec homefix_murag_project-n8n-1 n8n list:workflow --active=true 2>/dev/null)
-    for wf in "04 - Diagnose" "05 - Assembly"; do
+    for wf in "04 - Diagnose" "05 - Assembly" "06 - Plain LLM"; do
       if echo "$active" | grep -q "$wf"; then green "✓ n8n workflow $wf active"; else red "✗ n8n workflow $wf not active (import + activate it in n8n)"; fi
     done
     echo "$active" | grep -q "02 - Diagnose Agent" && red "✗ workflow 02 is active too: deactivate it (same webhook path as 04)"
@@ -94,7 +94,7 @@ share() {
 workflows() {
   local C=homefix_murag_project-n8n-1 tmp
   .venv/bin/python scripts/check_workflows.py >/dev/null || { red "check_workflows.py failed: fix the Code nodes first"; return 1; }
-  for pair in "04-diagnose-rag:hfRagPipeline04" "05-assembly-identify:hfAssemblyId05"; do
+  for pair in "04-diagnose-rag:hfRagPipeline04" "05-assembly-identify:hfAssemblyId05" "06-plain-llm:hfPlainLlm06"; do
     tmp=$(mktemp); python3 -c "import json,sys,uuid; w=json.load(open(sys.argv[1])); w['id']=sys.argv[2]; w['versionId']=str(uuid.uuid4()); json.dump(w,open(sys.argv[3],'w'))" \
       "n8n/workflows/${pair%%:*}.json" "${pair##*:}" "$tmp"
     chmod 644 "$tmp"; docker cp "$tmp" "$C:/tmp/wf.json" >/dev/null && rm -f "$tmp"

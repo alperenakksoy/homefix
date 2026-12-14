@@ -27,7 +27,7 @@ function jumpTo(id: string) {
   setTimeout(() => el.classList.remove("flash"), 1200);
 }
 
-export default function DiagnosisCard({ result }: { result: DiagnoseResponse }) {
+export default function DiagnosisCard({ result, onGuide }: { result: DiagnoseResponse; onGuide?: () => void }) {
   const { extracted: x } = result;
   const conf = confidenceWords(result.confidence);
   // Which steps the user has ticked off. Reset when a new result arrives.
@@ -81,6 +81,7 @@ export default function DiagnosisCard({ result }: { result: DiagnoseResponse }) 
               </li>
             ))}
           </ol>
+          {onGuide && <button className="btn" onClick={onGuide}>Guide me step by step</button>}
         </>
       )}
     </section>

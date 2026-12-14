@@ -13,6 +13,7 @@ import MemoryView from "./components/MemoryView";
 import Icon from "./components/Icon";
 import AssemblyView from "./components/AssemblyView";
 import KeyMenu from "./components/KeyMenu";
+import GuidedRepair from "./components/GuidedRepair";
 import PhotoConfirm from "./components/PhotoConfirm";
 
 type View = "diagnose" | "assembly" | "history" | "memory";
@@ -28,6 +29,12 @@ const NAV: { id: View; label: string; icon: string }[] = [
 function caseSummary(h: HistoryEntry): string {
   const steps = h.response.steps.map((s) => s.text).join(" / ");
   return `Earlier question: "${h.question}". Diagnosis then: ${h.diagnosis}. Steps already suggested: ${steps}`.slice(0, 700);
+}
+
+/** What guided repair sends when a cause didn't help: the problem and every step tried (700 characters reach the model). */
+function triedSummary(question: string, tried: string[]): string {
+  const each = Math.max(40, Math.floor(480 / Math.max(1, tried.length)));      // all steps, each a bit shorter
+  return `Earlier question: "${question.replace(/"/g, "'").slice(0, 160)}". Steps that did not help: ${tried.map((t) => t.slice(0, each)).join(" / ")}`;
 }
 
 /**
@@ -50,6 +57,8 @@ export default function App() {
   const [doneSteps, setDoneSteps] = useState(-1);      // index of last finished pipeline step
   const [result, setResult] = useState<DiagnoseResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [asked, setAsked] = useState("");                  // the question behind `result` (the text box may have changed)
+  const [guided, setGuided] = useState(false);
   // A photo is read first and shown for confirmation; only then is anything searched.
   const [photoRead, setPhotoRead] = useState<PhotoRead | null>(null);
   const [reading, setReading] = useState(false);
@@ -103,6 +112,7 @@ export default function App() {
                                    memory: note || undefined, follow_up: followUp ? caseSummary(followUp) : undefined }, setDoneSteps);
       setDoneSteps(res.trace.length);
       setResult(res);
+      setAsked(followUp ? `${followUp.question} ${text}`.trim() : text);
       // Save to history (and let the backend learn the appliance). Failures here must not hide the answer.
       if (res.diagnosis && res.confidence > 0) {
         saveHistory({ question: text, response: res, category, had_photo: !!image && usePhoto, follow_up_of: followUp?.id ?? null })
@@ -116,15 +126,32 @@ export default function App() {
     }
   }
 
+  /** The problem in words, with the code, brand and appliance even if they only came from a photo. */
+  function problem(r: DiagnoseResponse): string {
+    const { error_code: code, brand, appliance_type: app } = r.extracted;
+    const missing = [brand, app, code && `error ${code}`].filter((x): x is string => !!x && !asked.toLowerCase().includes(x.toLowerCase()));
+    return [asked, missing.join(" ")].filter(Boolean).join(", ");
+  }
+  const findNextCause = (tried: string[]) => diagnose({
+    text: "Still not fixed", category, manual_ids: categoryManuals.map((m) => m.id), memory: note || undefined,
+    follow_up: triedSummary(problem(result!), tried) }, () => {});
+  function newCause(res: DiagnoseResponse) {
+    saveHistory({ question: `Still not fixed: ${problem(result!)}`, response: res, category, had_photo: false, follow_up_of: null }).catch(() => {});
+    setResult(res); setDoneSteps(res.trace.length);
+  }
+
   function openFromHistory(h: HistoryEntry) {
+    setAsked(h.question);
     setCategory(h.category ?? null); setText(h.question); setResult(h.response); setFollowUp(null); setView("diagnose");
   }
   function followUpFromHistory(h: HistoryEntry) {
+    setAsked(h.question);
     setCategory(h.category ?? null); setResult(h.response); setFollowUp(h); setText(""); setImage(null); setView("diagnose");
   }
 
   return (
     <>
+      {guided && result && <GuidedRepair result={result} findNext={findNextCause} onNewCause={newCause} onClose={() => setGuided(false)} />}
       <header className="topbar">
         <div className="topbar-inner">
           <button className="wordmark" onClick={() => setView("diagnose")} aria-label="HomeFix home">
@@ -192,7 +219,7 @@ export default function App() {
             {!photoRead && (running || !result) && <PipelineSteps running={running} doneUpTo={doneSteps} />}
             {result && !running && (
               <>
-                <DiagnosisCard result={result} />
+                <DiagnosisCard result={result} onGuide={() => setGuided(true)} />
                 <HelpLinks links={result.help_links} />
                 <EvidencePanel result={result} />
                 <PipelineSteps running={false} doneUpTo={doneSteps} trace={result.trace} />

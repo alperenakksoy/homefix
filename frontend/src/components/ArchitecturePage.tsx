@@ -14,7 +14,9 @@ import { listCategories, liveId } from "../api/client";
 import { ragStats } from "../api/rag";
 import type { Candidate, IndexStats, RagState } from "../api/rag";
 import type { Category, DiagnoseResponse } from "../api/types";
+import Compare from "./Compare";
 import Icon from "./Icon";
+import Playground from "./Playground";
 
 /* ------------------------------------------------------------------ events */
 type EvStage = "image" | "understand" | "retrieve" | "rerank" | "compress" | "answer";
@@ -110,7 +112,21 @@ function derive(run: Run | null) {
 }
 
 /* ------------------------------------------------------------------ page */
+const TABS = [
+  { id: "live", label: "Live pipeline", icon: "flow" },
+  { id: "compare", label: "With and without RAG", icon: "layers" },
+  { id: "playground", label: "Break the RAG", icon: "scissors" },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
+const tabFromUrl = (): Tab => TABS.find((t) => "#" + t.id === window.location.hash)?.id ?? "live";
+
 export default function ArchitecturePage() {
+  const [tab, setTab] = useState<Tab>(tabFromUrl);              // in the URL, so a tab can be linked to
+  useEffect(() => {
+    const onHash = () => setTab(tabFromUrl());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   const [stats, setStats] = useState<IndexStats | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [runs, setRuns] = useState<Runs>({});
@@ -214,6 +230,16 @@ export default function ArchitecturePage() {
       </header>
 
       <div className="ap-wrap">
+        <nav className="segmented ap-tabs" aria-label="Views">
+          {TABS.map((t) => (
+            <button key={t.id} className={tab === t.id ? "on" : ""} aria-current={tab === t.id ? "page" : undefined}
+                    onClick={() => { window.location.hash = t.id; }}><Icon name={t.icon} size={15} /><span>{t.label}</span></button>
+          ))}
+        </nav>
+        {/* Compare stays mounted: its answers cost model calls, so switching tabs must not lose them */}
+        <div hidden={tab !== "compare"}><Compare categories={categories} /></div>
+        {tab === "playground" && <Playground categories={categories} />}
+        <div hidden={tab !== "live"}>
         <section className="ap-hero">
           <h1>Watch a question become an answer.</h1>
           <p className="lede">Ask something in the app and this page draws every step as it happens: what the retrieval found, how much
@@ -320,6 +346,7 @@ export default function ArchitecturePage() {
         </section>
 
         {stats && <IndexSection stats={stats} />}
+        </div>
       </div>
     </div>
   );

@@ -201,5 +201,5 @@ def analyze(text: str, category: Optional[str] = None, photo: Optional[dict] = N
 
     return Query(question=text or (earlier_q or ""), search_text=search_text, semantic_text=semantic.strip(),
                  error_codes=codes, brand=brand, model=model, appliance_type=appliance,
-                 follow_up=(follow_up or None) and follow_up[:300], photo_note=photo.get("description"), photo_read=photo_read,
+                 follow_up=(follow_up or None) and follow_up[:700], photo_note=photo.get("description"), photo_read=photo_read,
                  origin=origin)

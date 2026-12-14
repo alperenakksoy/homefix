@@ -5,6 +5,7 @@
 | `workflows/01-hello.json` | `POST /webhook/hello` | Workshop 1: webhook → edit fields → IF → respond |
 | `workflows/04-diagnose-rag.json` | `POST /webhook/diagnose` | **Current.** The RAG pipeline, one node per stage (understand → retrieve → rerank → compress → **one** Groq call → ground) → `DiagnoseResponse` JSON |
 | `workflows/05-assembly-identify.json` | `POST /webhook/assembly-identify` | Photo of an IKEA label → article number (one Groq vision call). Used by the Assembly page |
+| `workflows/06-plain-llm.json` | `POST /webhook/plain-llm` | The same model **without** retrieval, for the side-by-side comparison on `/architecture#compare` |
 | `workflows/02-diagnose-agent.json` | `POST /webhook/diagnose` | Older version: AI Agent with search tools on a local LM Studio model. Same webhook path as 04: keep only one active |
 | `workflows/03-list-manuals.json` | `GET /webhook/manuals` | *Superseded* by `GET /manuals` in the Python API (the page uses that now) |
 

@@ -19,7 +19,6 @@ whether the compressed context still contains a gold page ("context hit"),
 and whether out-of-scope questions are correctly stopped before the LLM.
 """
 import json
-import re
 import statistics
 import sys
 import time
@@ -33,6 +32,7 @@ from qdrant_client import QdrantClient
 
 from homefix.config import get_settings
 from homefix.rag.context import build_context
+from homefix.rag.gold import all_chunks, cites, gold_pages, rank_of_first_hit
 from homefix.rag.query import analyze
 from homefix.rag.rerank import rerank
 from homefix.rag.search import hybrid_search
@@ -47,44 +47,6 @@ CONFIGS = [  # name, settings overrides, lanes, rerank?
     ("v2 hybrid + code lane", {}, ("bm25", "dense", "code"), False),
     ("v2 full (+ rerank fusion)", {}, ("bm25", "dense", "code"), True),
 ]
-
-
-def all_chunks(client, coll):
-    pts, off = [], None
-    while True:
-        r, off = client.scroll(coll, limit=1000, offset=off,
-                               with_payload=["manual_id", "page_no", "text", "error_codes", "appliance_type"])
-        pts += [p.payload for p in r]
-        if off is None:
-            return pts
-
-
-def gold_pages(q, chunks):
-    out = set()
-    for c in chunks:
-        if q.get("category") and c.get("appliance_type") != q["category"]:
-            continue
-        if q.get("gold_codes") and set(q["gold_codes"]) & set(c.get("error_codes") or []):
-            out.add(f"manual:{c['manual_id']}:p{c['page_no']}")
-        if q.get("gold_regex") and re.search(q["gold_regex"], c.get("text") or "", re.I):
-            out.add(f"manual:{c['manual_id']}:p{c['page_no']}")
-    return out
-
-
-def cites(c):
-    return {c["cite"], *(c.get("also_in") or [])}
-
-
-def rank_of_first_hit(ranked, gold, n=10):
-    pages = []                     # rank by unique PAGE, like a user reading results
-    for c in ranked:
-        key = frozenset(cites(c))
-        if key not in pages:
-            pages.append(key)
-    for i, p in enumerate(pages[:n]):
-        if p & gold:
-            return i + 1
-    return None
 
 
 def main(write: bool):

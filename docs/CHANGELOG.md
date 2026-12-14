@@ -22,6 +22,16 @@ phone-like photos (angle, glare, blur, noise, dark, sideways). Found and fixed:
   skips the LLM (n8n *Answer cached?*), and stage 6 still grounds the reused text. Hits on the same question, the same clicked
   suggestion or the same confirmed photo; different wording usually selects different sentences and is answered fresh.
   SQLite table `answer_cache`, 14 days, at most 2,000 answers. The live page shows "no language-model call".
+- **With and without RAG** (`/architecture#compare`): the same question to the same model, from memory and with retrieval,
+  side by side. New n8n workflow 06 (no retrieval; same model, temperature, format, and the same option to say "not found").
+  Every step on both sides gets the same word-support measure (`POST /rag/compare_check`). Gas questions are not sent.
+- **Break the RAG** (`/architecture#playground`): switch off keywords, meaning, exact code, reranker or compression and compare
+  with the full pipeline. Runs the production functions, no LLM call. Correct pages come from the evaluation's own rule, now
+  shared in `rag/gold.py`. Measured: "E:21-30" without the code lane drops from rank 1 to 8; without the reranker an
+  out-of-scope question reaches the LLM; without compression one question sends 3,037 instead of 340 tokens.
+- **Guided repair**: one step at a time, full screen, with the manual page and "Did that fix it?". When all steps fail it asks for
+  the next cause, sending every step already tried (follow-up text limit 300 -> 700 characters). Repeated steps are dropped, and
+  with an error code a new cause must cite a passage that mentions the code (the model had offered rinse aid for E21).
 - Guide (PDF, 44 pages): photo safeguards, the confirm step and the answer cache, the new workflow diagram, photo results.
 - `scripts/eval_photos.py`: real photos through the real workflow, scored on code, brand and manual
   (`data/eval/photos/labels.json`; your own photos stay out of git). `docs/EVAL_PHOTOS.md`.

@@ -120,7 +120,7 @@ src/homefix/
   ingestion/      pdf_renderer.py  chunker.py (sentence/token chunks, error codes)  embedders.py (bge-small, BM25)  pipeline.py
   vectorstore/    collections.py (schema)  store.py (writes)
 scripts/          ingest_catalog.py  reindex.py  eval_rag.py  eval_photos.py  index_page_images.py  seed_sample.py  check_workflows.py  init_qdrant.py
-n8n/workflows/    01-hello (workshop)  02-diagnose-agent (older agent version)  03-list-manuals (superseded)  04-diagnose-rag (current)
+n8n/workflows/    01-hello (workshop)  02-diagnose-agent (older agent version)  03-list-manuals (superseded)  04-diagnose-rag (current)  05-assembly-identify  06-plain-llm (comparison without RAG)
 data/eval/        queries.json (retrieval eval set)
 frontend/src/     App.tsx  api/ (types = contract, client, mock)  components/
 data/             manuals_catalog.json  community/ (your collected posts)  sample/

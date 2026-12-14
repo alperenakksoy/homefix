@@ -32,7 +32,10 @@ from qdrant_client import QdrantClient
 from homefix.config import get_settings
 from homefix.events import bus, photo_key
 from homefix.rag import cache as answer_cache
-from homefix.rag.answer import build_response
+from homefix.rag import gold as rag_gold
+from homefix.rag import playground
+from homefix.rag.answer import build_response, parse_llm
+from homefix.rag.answer import support as word_support
 from homefix.rag.context import build_context
 from homefix.rag.query import Query, analyze
 from homefix.rag.rerank import rerank
@@ -248,6 +251,84 @@ def rag_photo_check(inp: PhotoCheckIn) -> dict:
     return {"read": read, "readable": not photo.get("error"), "quality": inp.photo_quality,
             "notes": photo_notes({"input": inp.model_dump(), "query": q.to_dict()}),
             "known_codes": known[:60]}
+
+
+# --------------------------------------------------------------------------- #
+# /architecture extras: "Break the RAG" (switch stages off) and "With and without RAG"
+# --------------------------------------------------------------------------- #
+# Evaluation questions with a story, and the switch that breaks each one (measured, see rag/playground.py)
+PLAYGROUND_PRESETS = {
+    "c7": "Turn off Exact code",
+    "c5": "Keep only Meaning",
+    "n7": "Turn off Keywords",
+    "n1": "Turn off Meaning",
+    "x2": "Turn off Reranker",
+    "n9": "Turn off Compression",
+}
+
+
+@lru_cache(maxsize=1)
+def _eval_gold() -> dict:
+    """question id -> (question, correct pages). Computed from the index once; cleared when manuals change."""
+    chunks = rag_gold.all_chunks(client, s.manuals_collection)
+    return {q["id"]: (q, rag_gold.gold_pages(q, chunks)) for q in rag_gold.load_questions(s.data_dir)}
+
+
+@app.get("/rag/playground/questions")
+def playground_questions() -> list:
+    gold = _eval_gold()
+    return [{"id": i, "text": gold[i][0]["text"], "category": gold[i][0].get("category"), "try": hint,
+             "in_manuals": bool(gold[i][1])} for i, hint in PLAYGROUND_PRESETS.items() if i in gold]
+
+
+class PlaygroundIn(BaseModel):
+    question_id: Optional[str] = None      # an evaluation question: its correct pages are known
+    text: str = ""                         # or any text (then nothing can be marked right or wrong)
+    category: Optional[str] = None
+    bm25: bool = True
+    dense: bool = True
+    code: bool = True
+    rerank: bool = True
+    compress: bool = True
+
+
+@app.post("/rag/playground")
+def rag_playground(inp: PlaygroundIn, request: Request) -> dict:
+    """The full pipeline and the one with the chosen parts switched off, side by side. No LLM call."""
+    sw = playground.Switches(inp.bm25, inp.dense, inp.code, inp.rerank, inp.compress)
+    if not sw.lanes:
+        raise HTTPException(400, "Keep at least one search on.")
+    rate_limit(request, "playground", 120)
+    gold, text, category = None, inp.text.strip()[:400], _clean(inp.category)
+    if inp.question_id:
+        if inp.question_id not in _eval_gold():
+            raise HTTPException(404, "Unknown question.")
+        question, pages = _eval_gold()[inp.question_id]
+        text, category, gold = question["text"], question.get("category"), pages or None
+    if not text:
+        raise HTTPException(400, "Type a question.")
+    q = analyze(text, category, known_brands=known_brands())
+    full = playground.run(client, s, q, playground.Switches(), gold)
+    return {"question": text, "has_gold": gold is not None, "full": full,
+            "yours": full if sw == playground.Switches() else playground.run(client, s, q, sw, gold)}
+
+
+class CompareCheckIn(BaseModel):
+    plain_text: str
+    rag_steps: List[str] = []              # HomeFix's own steps: judged with the same measure
+    passages: List[str] = []               # the manual passages HomeFix used for the same question
+
+
+@app.post("/rag/compare_check")
+def rag_compare_check(inp: CompareCheckIn) -> dict:
+    """Split the plain model's answer into steps and measure how much of each step's wording (and of each
+    HomeFix step, for a fair comparison) is in the manual passages (the same word-support measure stage 6 uses). Low = "not in the manual", NOT "wrong"."""
+    p = parse_llm(inp.plain_text[:6000])
+    def share(text: str) -> Optional[float]:
+        return word_support(text, inp.passages) if inp.passages else None
+
+    return {"diagnosis": p["diagnosis"], "steps": [{"text": st["text"], "support": share(st["text"])} for st in p["steps"]],
+            "rag_support": [share(t) for t in inp.rag_steps]}
 
 
 @app.post("/rag/retrieve")
@@ -564,6 +645,7 @@ def upload_manual(request: Request, file: UploadFile = File(...), brand: str = F
         index_stats.cache_clear()
         suggestion_bank.cache_clear()
         manuals_cached.cache_clear()
+        _eval_gold.cache_clear()
     except Exception as e:
         raise HTTPException(500, f"Could not read this PDF: {e}")
     if r["chunks"] == 0:
@@ -672,7 +754,7 @@ def _ikea_manual(ref: str, request: Optional[Request] = None) -> dict:
     if not ikea.cached(s, r["key"]):           # only NEW fetches from ikea.com count
         rate_limit(request, "ikea-fetch", 10)
     def refresh_caches():                  # new text chunks / a new "furniture" category
-        for cache in (known_brands, index_stats, suggestion_bank, manuals_cached):
+        for cache in (known_brands, index_stats, suggestion_bank, manuals_cached, _eval_gold):
             cache.cache_clear()
     try:
         m = ikea.ensure_manual(client, s, r["key"], pdfs=r.get("pdfs"), on_indexed=refresh_caches)

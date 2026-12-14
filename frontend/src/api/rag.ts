@@ -83,3 +83,43 @@ export const ragStats = async (): Promise<IndexStats> => {
   if (!r.ok) throw new Error(`Index statistics unavailable (HTTP ${r.status}). Is the HomeFix API running?`);
   return r.json();
 };
+
+/* ---------- "Break the RAG" and "With and without RAG" ---------- */
+async function post<T>(url: string, body: unknown): Promise<T> {
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail ?? `The HomeFix API answered HTTP ${r.status}.`);
+  return r.json();
+}
+
+export interface PlaySwitches { bm25: boolean; dense: boolean; code: boolean; rerank: boolean; compress: boolean }
+export interface PlayQuestion { id: string; text: string; category: string | null; try: string; in_manuals: boolean }
+export interface PlayRun {
+  results: { rank: number; cite: string; brand?: string; model?: string; page_no: number; text: string; lanes: Record<string, number>;
+             relevance: number | null; exact_code: boolean; correct: boolean | null }[];
+  gold_rank: number | null;          // rank of the first correct page, null = not in the top 10
+  tokens: number;
+  calls_llm: boolean;
+  sent_passages: number;
+  ms: number;
+}
+export const playQuestions = async (): Promise<PlayQuestion[]> => {
+  const r = await fetch("/rag/playground/questions");
+  if (!r.ok) throw new Error(`Example questions unavailable (HTTP ${r.status}). Is the HomeFix API running?`);
+  return r.json();
+};
+export const playground = (body: { question_id?: string; text?: string; category?: string } & PlaySwitches) =>
+  post<{ question: string; has_gold: boolean; full: PlayRun; yours: PlayRun }>("/rag/playground", body);
+
+/** The language model alone (n8n workflow 06): no retrieval. */
+export interface PlainAnswer { text: string | null; error: string | null; tokens?: { input?: number; output?: number } }
+export async function plainAnswer(text: string, category: string): Promise<PlainAnswer> {
+  const form = new FormData();
+  form.append("text", text);
+  if (category) form.append("appliance_type", category);
+  const r = await fetch("/api/plain-llm", { method: "POST", body: form });
+  if (!r.ok) throw new Error(`The plain model did not answer (HTTP ${r.status}). Is workflow 06 active?`);
+  return r.json();
+}
+export interface PlainCheck { diagnosis: string; steps: { text: string; support: number | null }[]; rag_support: (number | null)[] }
+export const compareCheck = (plain_text: string, rag_steps: string[], passages: string[]) =>
+  post<PlainCheck>("/rag/compare_check", { plain_text, rag_steps, passages });
