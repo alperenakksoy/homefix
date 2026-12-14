@@ -6,7 +6,7 @@
  * one-line env change, and no component has to change.
  */
 import { mockDiagnose, mockListCategories, mockListManuals, mockUploadManual } from "./mock";
-import type { Appliance, Category, CoverageNote, Suggestion, DiagnoseRequest, DiagnoseResponse, HistoryEntry, HistoryItem, Manual, UploadManualRequest } from "./types";
+import type { Appliance, Category, CoverageNote, Suggestion, DiagnoseRequest, DiagnoseResponse, HistoryEntry, HistoryItem, Manual, PhotoRead, UploadManualRequest } from "./types";
 
 const MODE = import.meta.env.VITE_API_MODE ?? "mock";
 
@@ -67,6 +67,25 @@ export async function shrinkImage(file: File, maxSide = 1280): Promise<Blob> {
   return new Promise((resolve) => canvas.toBlob((b) => resolve(b ?? file), "image/jpeg", 0.85));
 }
 
+/** Step 1 with a photo: only READ it (CLIP + vision model, codes checked against the manuals), so the
+ *  user can confirm or correct what was read before anything is searched. No answer LLM call. */
+export async function readPhoto(image: File, category: string | null, text: string): Promise<PhotoRead> {
+  if (MODE === "mock") {
+    return { read: { error_code: "E21", raw_code: null, brand: "Bosch", model: null, appliance_type: category,
+                     description: "The display shows E:21." },
+             readable: true, quality: { issues: [], advice: [] }, notes: [], known_codes: ["E15", "E21", "E24"] };
+  }
+  const form = new FormData();
+  form.append("text", text);
+  if (category) form.append("appliance_type", category);
+  form.append("read_only", "1");
+  form.append("client_id", liveId());
+  form.append("image", await shrinkImage(image), "photo.jpg");
+  const r = await fetch("/api/diagnose", { method: "POST", body: form });
+  if (!r.ok) throw new Error(`The assistant is not reachable (HTTP ${r.status}). Is n8n running?`);
+  return r.json();
+}
+
 export async function diagnose(req: DiagnoseRequest, onStep: (i: number) => void): Promise<DiagnoseResponse> {
   if (MODE === "mock") return mockDiagnose(req, onStep);
 
@@ -78,7 +97,8 @@ export async function diagnose(req: DiagnoseRequest, onStep: (i: number) => void
   if (req.memory) form.append("memory", req.memory);
   if (req.follow_up) form.append("follow_up", req.follow_up);
   form.append("client_id", liveId());   // lets the live architecture page follow this browser's questions
-  if (req.image) form.append("image", await shrinkImage(req.image), "photo.jpg");
+  if (req.confirmed_photo) form.append("confirmed_photo", JSON.stringify(req.confirmed_photo));  // read once already
+  else if (req.image) form.append("image", await shrinkImage(req.image), "photo.jpg");
   // The real backend answers in one go, so advance the progress steps on a timer
   // (stopping before the last one) until the answer arrives.
   let step = 0;

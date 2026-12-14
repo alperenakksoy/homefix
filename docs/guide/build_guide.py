@@ -85,6 +85,7 @@ KIND = {
     "n8n-nodes-base.respondToWebhook": ("Respond", "#1d1d1f", "#fff"),
     "n8n-nodes-base.code": ("Code", "#6e6e73", "#fff"),
     "n8n-nodes-base.if": ("IF", "#b25000", "#fff"),
+    "n8n-nodes-base.wait": ("Wait", "#6e6e73", "#fff"),
     "n8n-nodes-base.httpRequest": ("HTTP", "#0071e3", "#fff"),
     "@n8n/n8n-nodes-langchain.chainLlm": ("LLM chain", "#a347d1", "#fff"),
     "@n8n/n8n-nodes-langchain.lmChatGroq": ("Groq model", "#a347d1", "#fff"),
@@ -93,11 +94,13 @@ KIND = {
 
 LAYOUT_04 = {   # (column, row): reads like the flow, left to right, top to bottom
     "Webhook": (0, 0), "Prepare input": (1, 0), "Has photo?": (2, 0), "Image retrieval (CLIP)": (3, 0),
-    "Read photo (vision LLM)": (4, 0), "Collect input": (5, 0),
-    "1. Understand query": (0, 1), "Gas mentioned?": (1, 1), "2. Retrieve (hybrid)": (2, 1),
-    "3. Rerank (cross-encoder)": (3, 1), "4. Compress context": (4, 1), "Enough evidence?": (5, 1),
-    "Gas safety answer (no AI)": (1, 2), "5. Generate answer (LLM)": (3, 2), "6. Ground answer": (4, 2),
-    "Respond to Webhook": (5, 2), "Groq Chat Model": (3, 3),
+    "Read photo (vision LLM)": (4, 0), "Vision busy?": (5, 0), "Wait for vision quota": (6, 0),
+    "Collect input": (0, 1), "Only reading the photo?": (1, 1), "1. Understand query": (2, 1), "Gas mentioned?": (3, 1),
+    "2. Retrieve (hybrid)": (4, 1), "3. Rerank (cross-encoder)": (5, 1), "Read photo (retry)": (6, 1),
+    "Check photo read": (1, 2), "Respond: photo read": (2, 2), "Gas safety answer (no AI)": (3, 2),
+    "4. Compress context": (6, 2),
+    "Enough evidence?": (0, 3), "Answer cached?": (1, 3), "5. Generate answer (LLM)": (2, 3), "6. Ground answer": (3, 3),
+    "Respond to Webhook": (4, 3), "Groq Chat Model": (2, 4),
 }
 
 
@@ -236,6 +239,7 @@ SYSTEM_SVG = """
 
 # ----------------------------------------------------------------------------- content
 EVAL = (ROOT / "docs/EVAL_RESULTS.md").read_text()
+EVAL_PHOTOS = "\n".join(l for l in (ROOT / "docs/EVAL_PHOTOS.md").read_text().split("\n") if l.startswith("|"))
 eval_table = "\n".join(l for l in EVAL.split("\n") if l.startswith("|") and ("Configuration" in l or l.startswith("| v") or l.startswith("|---")))
 
 
@@ -267,7 +271,7 @@ workflows are built, how to run it, how to share it, and how to teach it.</p>
 add("""<section class="toc"><h2>Contents</h2><ol>
 <li><b>What HomeFix does</b><span>the app in six screens</span></li>
 <li><b>The architecture</b><span>components, ports, where the AI is</span></li>
-<li><b>RAG, step by step</b><span>chunks and tokens, the six stages, a worked example</span></li>
+<li><b>RAG, step by step</b><span>chunks and tokens, the six stages, a worked example, photos, the answer cache</span></li>
 <li><b>The code</b><span>the important functions, explained</span></li>
 <li><b>The n8n workflows</b><span>diagrams, every node, how to build them yourself</span></li>
 <li><b>IKEA assembly</b><span>the star feature and its rules</span></li>
@@ -383,6 +387,43 @@ SHX9PCL5N p.28: BM25 rank 2 → 1/62, code rank 1 → 2/61; RRF = 0.0489</td></t
 {img("s15-arch-compress", "Stage 4 on the live page: the passages that survive compression, the budget meter and the token ledger.")}
 </section>""")
 
+add(f"""<section><h3>Photos: reading a display you can trust</h3>
+<p>A photo enters before stage 1: CLIP finds manual pages that look like it, and the vision model (the only other model call)
+reads the error code, brand and model. A misread code would send retrieval to the wrong page while the answer still looks sure, so
+the photo path has its own safeguards, all plain code:</p>
+<table class="small"><thead><tr><th>Safeguard</th><th>What it does</th><th>Where</th></tr></thead><tbody>
+<tr><td>Upright</td><td>Phones store “rotate 90°” in EXIF; the browser and the API both turn the pixels before anything reads them.</td><td>vision.decode_image, client.ts</td></tr>
+<tr><td>Quality check</td><td>Image statistics, no model: too small, dark (judged on the highlights, so a lit display in a dark room passes), washed out, blurry (edge strength after denoising). Shown as advice.</td><td>vision.photo_quality</td></tr>
+<tr><td>Fewer image tokens</td><td>Groq bills a flat ~1,700 tokens per image. The manual page goes along only if CLIP similarity ≥ 0.75 (a photo <i>of</i> a page scores 0.86–0.91, a display 0.55–0.63): ~1,900 instead of ~4,300 tokens.</td><td>api.search_images</td></tr>
+<tr><td>Rate limit</td><td>Free limit 7,000 image+text tokens/minute ≈ 3 photos. Over it, n8n waits the seconds Groq names and retries once; if that fails too, the answer says so.</td><td>workflow 04</td></tr>
+<tr><td>Code correction</td><td>Snap a misread code to the one code in that appliance's manuals that differs only by look-alike characters (O/0, I/1, Z/2, E/F…): “E3O” → E30. Two candidates → no code.</td><td>query.correct_code</td></tr>
+<tr><td>User confirmation</td><td>The photo is read first and shown: “Is this what your display shows?” The user corrects it or confirms; the confirmed read is sent instead of the photo, so there is no second vision call.</td><td>PhotoConfirm.tsx, /rag/photo_check</td></tr>
+</tbody></table>
+<div class="grid2">
+<div>{img("s22-photo-confirm", "Step 1 with a photo: what was read, editable, before anything is searched.")}</div>
+<div>{img("s23-photo-confirm-phone", "The same on a phone, with the quality check's advice for a dark, blurry photo.", "80%")}</div>
+</div>
+</section>""")
+add(f"""<section>
+{pc("src/homefix/rag/query.py", "correct_code", "src/homefix/rag/query.py · misread codes")}
+{pc("src/homefix/vision.py", "photo_quality", "src/homefix/vision.py · quality check (no model)")}
+</section>""")
+add(f"""<section><h3>The answer cache: the same evidence never pays twice</h3>
+<p>The free Groq tier allows about 1,000 requests a day, and in a class demo many people ask about the same few codes. After stage 4,
+the API builds a key from what <b>decides</b> the answer: appliance, brand, error codes (or the description's keywords when there is
+no code), the follow-up, and the <b>exact passages</b> that would be sent. If that key was answered before, n8n's <i>Answer cached?</i>
+skips stage 5. The reused text is still the raw model output, so stage 6 grounds it again against the current sources.</p>
+{pc("src/homefix/rag/cache.py", "cache_key", "src/homefix/rag/cache.py")}
+<ul class="facts">
+<li>It hits when a question resolves to the <b>same evidence</b>: the same question again, the same clicked suggestion, the same
+confirmed photo. Different wording usually selects slightly different sentences in stage 4 (measured: “Bosch dishwasher E21?” and
+“my bosch display flashes E21” did <i>not</i> share a key), and then a new answer is the right thing.</li>
+<li>A re-indexed or edited manual changes the passages → new key: an old answer is never reused for new evidence.</li>
+<li>Only grounded answers with steps are stored (not errors, not “not found”); entries expire after 14 days, at most 2,000 are kept.</li>
+<li>Measured: the confirmed E21 question took one LLM call the first time and <b>0 tokens</b> the second (trace: “5. Generate: cached answer”).</li>
+</ul>
+</section>""")
+
 # ---- 4 code
 add(f"""<section><p class="eyebrow">4</p><h2>The code</h2>
 <p class="lead">Every stage is a small Python module in <code>src/homefix/rag/</code>, exposed as one HTTP endpoint in
@@ -431,27 +472,30 @@ LLM call, and returns the answer. Diagrams below are drawn from the workflow JSO
 <tr><td>Prepare input</td><td>Code</td><td>reads text, category, memory, follow-up, client_id and the photo from the form</td></tr>
 <tr><td>Has photo?</td><td>IF</td><td><code>{{{{ $json.image_b64 }}}}</code> is not empty</td></tr>
 <tr><td>Image retrieval (CLIP)</td><td>HTTP</td><td>POST <code>http://host.docker.internal:8000/search_images</code></td></tr>
-<tr><td>Read photo (vision LLM)</td><td>HTTP + Groq credential</td><td>POST Groq chat completions, model qwen/qwen3.8-27b, photo + best page</td></tr>
-<tr><td>Collect input</td><td>Code</td><td>one JSON body for stage 1 (text + what the photo steps found)</td></tr>
+<tr><td>Read photo (vision LLM)</td><td>HTTP + Groq credential</td><td>POST Groq chat completions, model qwen/qwen3.8-27b; the API's small upright photo, + the best page only if CLIP ≥ 0.75</td></tr>
+<tr><td>Vision busy? → Wait → Read photo (retry)</td><td>IF, Wait, HTTP</td><td>Groq answered “rate limit”: wait the seconds it names (max 40), read once more</td></tr>
+<tr><td>Collect input</td><td>Code</td><td>one JSON body for stage 1 (text + what the photo steps found, or the read the user confirmed)</td></tr>
+<tr><td>Only reading the photo?</td><td>IF</td><td><code>read_only</code> request: <i>Check photo read</i> (POST <code>/rag/photo_check</code>) → <i>Respond: photo read</i>; the user confirms, nothing is searched</td></tr>
 <tr><td>1. Understand … 4. Compress</td><td>HTTP</td><td>POST <code>…:8000/rag/analyze|retrieve|rerank|context</code>, body <code>{{{{ JSON.stringify($json) }}}}</code></td></tr>
 <tr><td>Gas mentioned?</td><td>IF</td><td>regex on the question → fixed safety answer, no AI</td></tr>
 <tr><td>Enough evidence?</td><td>IF</td><td><code>{{{{ $json.context.enough_evidence }}}}</code>; false skips the LLM</td></tr>
+<tr><td>Answer cached?</td><td>IF</td><td><code>{{{{ $json.context.cache.hit }}}}</code>: same evidence answered before → straight to 6, no LLM call</td></tr>
 <tr><td>5. Generate answer (LLM)</td><td>Basic LLM Chain</td><td>prompt <code>{{{{ $json.context.prompt }}}}</code>, system message, <b>On Error: Continue</b></td></tr>
 <tr><td>Groq Chat Model</td><td>Groq Chat Model</td><td>openai/gpt-oss-20b, temperature 0.1, max tokens 1024</td></tr>
-<tr><td>6. Ground answer</td><td>HTTP</td><td>POST <code>…:8000/rag/answer</code> with state, LLM text/error, skipped flag</td></tr>
+<tr><td>6. Ground answer</td><td>HTTP</td><td>POST <code>…:8000/rag/answer</code> with state, LLM text/error (or the cached text), skipped and cached flags</td></tr>
 </tbody></table>
 </section>""")
 collect_js = node_param(wf04, "Collect input", "jsCode")
 ground_expr = node_param(wf04, "6. Ground answer", "jsonBody")
-ground_code = code(ground_expr.lstrip("=").replace(", llm_", ",\n  llm_")
-                   .replace("{{ JSON.stringify({ state", "{{ JSON.stringify({\n  state"), "js", "n8n · 6. Ground answer (HTTP body)")
+ground_code = code(ground_expr.lstrip("="), "js", "n8n · 6. Ground answer (HTTP body)")
 add(f"""<section>
 <h3>The two expressions that tie it together</h3>
 {code(collect_js, "js", "n8n · Collect input (Code node)")}
 {ground_code}
 <p class="note">The LLM node outputs only <code>{{text}}</code> (or <code>{{error}}</code>), so the last node reaches back to
-<code>$('4. Compress context')</code> for the state. Three outcomes: the model's text → verified answer; an error (rate limit, retired
-model) → answer from the manual's own sentences; the “false” branch of Enough evidence? → “not found”, 0 tokens.</p>
+<code>$('4. Compress context')</code> for the state. Four outcomes: the model's text → verified answer; an error (rate limit, retired
+model) → answer from the manual's own sentences; the “false” branch of Enough evidence? → “not found”, 0 tokens; a cache hit →
+the earlier answer's text, verified again, 0 tokens.</p>
 <h3>Workflow 05: Assembly, read an IKEA label, webhook <code>POST /webhook/assembly-identify</code></h3>
 {workflow_svg(wf05, 900)}
 </section>""")
@@ -476,8 +520,12 @@ branch goes to a <i>Code</i> node with fixed safety advice.</li>
 <li><b>Respond.</b> <i>Respond to Webhook</i> → “First incoming item”. Connect the gas node to it too. Save, toggle <b>Active</b>.</li>
 </ol>
 <div class="callout"><b>Faster:</b> ⋯ → Import from File → <code>n8n/workflows/04-diagnose-rag.json</code>, then pick <i>your</i> Groq credential in
-<i>Groq Chat Model</i> and <i>Read photo (vision LLM)</i> (credential ids differ per machine). Only one workflow may own the
-<code>diagnose</code> path: deactivate workflow 02 first. Run <code>python scripts/check_workflows.py</code> after editing a workflow.</div>
+<i>Groq Chat Model</i>, <i>Read photo (vision LLM)</i> and <i>Read photo (retry)</i> (credential ids differ per machine). Only one workflow may own the
+<code>diagnose</code> path: deactivate workflow 02 first.</div>
+<div class="callout warn"><b>After editing a workflow file, load it with <code>./homefix.sh workflows</code>.</b> Two n8n traps it avoids:
+a file without an <code>id</code> is imported as a <i>new, inactive copy</i> (the live workflow keeps running the old version), and
+n8n 2.x runs the <i>published</i> version, so an import alone only changes the draft. The command checks the Code nodes, imports with the
+right id, publishes and restarts n8n.</div>
 </section>""")
 
 # ---- 6 IKEA
@@ -625,9 +673,14 @@ are computed from error-code payloads or the wording of the troubleshooting entr
 <li>The compressed context still contains a correct page for 21/21 questions; 4/4 out-of-scope questions stop before the LLM.</li>
 <li>Machine: the whole stack uses about 2 GB of RAM; retrieval + rerank + compression ≈ 1–2 s on a laptop CPU.</li>
 </ul>
+<h3>Photos: <code>scripts/eval_photos.py</code></h3>
+<p>Each photo in <code>data/eval/photos/labels.json</code> goes through the real webhook, like the page sends it, and is scored on the
+code, the brand and the manual of the top evidence. The four photos below are <b>synthetic</b> phone shots (angle, glare, noise,
+one dark and blurry, one stored sideways with an EXIF tag); real photos are the next step.</p>
+{md_table(EVAL_PHOTOS)}
 <div class="callout warn"><b>Honest caveats.</b> 21 questions is a small set, and thresholds were chosen on the same set: the numbers are
-optimistic. Next: a held-out set written by someone who hasn't seen the manuals, and checking that the <i>steps</i> are right, not only
-the retrieved pages.</div>
+optimistic. The photo results come from generated photos, not real ones. Next: a held-out set written by someone who hasn't seen the
+manuals, real phone photos, and checking that the <i>steps</i> are right, not only the retrieved pages.</div>
 </section>""")
 
 # ---- 11 troubleshooting
@@ -645,6 +698,9 @@ add("""<section><p class="eyebrow">11</p><h2>Troubleshooting</h2>
 <tr><td><code>./homefix.sh status</code> shows a workflow ✗</td><td>Workflow not imported/active, or 02 still active</td><td>Import 04/05 in n8n, select your Groq credential, activate; deactivate 02.</td></tr>
 <tr><td>“Too many requests: please wait …”</td><td>Per-visitor limit for uploads / new IKEA fetches</td><td>Wait the time shown; saved products still open.</td></tr>
 <tr><td>A question that is only an error code finds nothing</td><td>(fixed in 1.0) the code lane ranked by keywords</td><td>Update to 1.0: the code lane ranks by meaning.</td></tr>
+<tr><td>A photo answer is vague, nothing was read</td><td>(fixed in 1.1) the vision call hit Groq's per-minute limit silently</td><td>Built in: wait-and-retry, and a note on the answer. Send photos ~20 s apart.</td></tr>
+<tr><td>Workflow edits have no effect</td><td>Imported as a new copy, or only the draft changed</td><td><code>./homefix.sh workflows</code>; delete stray inactive copies in n8n.</td></tr>
+<tr><td>“This browser can't open HEIC photos”</td><td>iPhone format on a desktop browser</td><td>iPhone: Settings › Camera › Formats › Most Compatible, or send a screenshot.</td></tr>
 <tr><td>“Port 8000 already in use”</td><td>An old API process</td><td><code>lsof -i :8000</code>, stop it.</td></tr>
 <tr><td>A question finds nothing</td><td>No manual for that device or brand</td><td>The coverage notes say so; add the manual (Others → upload PDF).</td></tr>
 </tbody></table>
@@ -669,6 +725,8 @@ add("""<section><p class="eyebrow">12</p><h2>Teaching HomeFix</h2>
 <li><b>Threshold.</b> Ask three out-of-scope questions; read their best relevance on the live page. Is 0.20 a good gate?</li>
 <li><b>n8n.</b> Rebuild workflow 04 from the steps in chapter 5 without importing it.</li>
 <li><b>Images.</b> Photograph a half-built IKEA piece; how often is the right page among the three suggestions?</li>
+<li><b>Photos.</b> Photograph three appliance displays (one in a dark room, one with flash), add them to <code>labels.json</code>, run
+<code>scripts/eval_photos.py</code>. Which safeguard saved which photo?</li>
 </ol>
 </section>""")
 
@@ -679,7 +737,8 @@ add("""<section><p class="eyebrow">13</p><h2>Reference</h2>
 <tr><td>POST /rag/analyze · /retrieve · /rerank · /context · /answer</td><td>The RAG stages (state in, state out)</td></tr>
 <tr><td>GET /rag/events · /rag/events/poll · /rag/stats</td><td>Live stream, polling fallback, index facts</td></tr>
 <tr><td>GET /suggest?q=&amp;category=</td><td>Suggestions and coverage notes while typing</td></tr>
-<tr><td>POST /search_images</td><td>CLIP: photo or text → similar manual pages</td></tr>
+<tr><td>POST /search_images</td><td>CLIP: photo or text → similar manual pages; for a photo also its quality and a small upright copy for the vision model</td></tr>
+<tr><td>POST /rag/photo_check</td><td>What a photo shows (code checked against the manuals), for the user to confirm</td></tr>
 <tr><td>GET /assembly/{number|link} · POST /assembly/{number}/match</td><td>IKEA instructions; photo → closest pages</td></tr>
 <tr><td>GET/POST/DELETE /furniture</td><td>A user's enrolled IKEA products</td></tr>
 <tr><td>GET /manuals · POST /manuals · GET /categories</td><td>Manuals and categories (upload indexes the PDF)</td></tr>
@@ -696,13 +755,13 @@ add("""<section><p class="eyebrow">13</p><h2>Reference</h2>
 </tbody></table>
 <h3>Files</h3>
 <table class="small"><tbody>
-<tr><td>src/homefix/rag/</td><td>query.py, search.py, rerank.py, context.py, answer.py: the stages</td></tr>
+<tr><td>src/homefix/rag/</td><td>query.py, search.py, rerank.py, context.py, answer.py: the stages; cache.py: the answer cache</td></tr>
 <tr><td>src/homefix/ingestion/</td><td>pdf_renderer.py, chunker.py, embedders.py, pipeline.py: indexing</td></tr>
 <tr><td>src/homefix/</td><td>api.py, events.py, ikea.py, suggest.py, vision.py, memory.py, tokens.py, config.py</td></tr>
 <tr><td>n8n/workflows/</td><td>04-diagnose-rag.json, 05-assembly-identify.json (02 = older agent version)</td></tr>
 <tr><td>frontend/src/</td><td>App.tsx, components/ (ArchitecturePage, AssemblyView, ProblemForm, …), api/</td></tr>
-<tr><td>scripts/</td><td>ingest_catalog.py, reindex.py, eval_rag.py, check_workflows.py, …</td></tr>
-<tr><td>homefix.sh</td><td>start / status / share / restart / stop / logs</td></tr>
+<tr><td>scripts/</td><td>ingest_catalog.py, reindex.py, eval_rag.py, eval_photos.py, check_workflows.py, …</td></tr>
+<tr><td>homefix.sh</td><td>start / status / share / restart / stop / logs / workflows</td></tr>
 <tr><td>requirements.lock</td><td>exact Python versions 1.0 was tested with; Docker images pinned in docker-compose.yml</td></tr>
 <tr><td>docs/</td><td>RAG_PIPELINE.md, EVAL_RESULTS.md, CHANGELOG.md, this guide</td></tr>
 </tbody></table>

@@ -15,6 +15,14 @@ phone-like photos (angle, glare, blur, noise, dark, sideways). Found and fixed:
 - **Misread codes corrected** against the codes in that appliance's manuals ("E3O" → E30, "F21" → E21): one
   closest code or none, never a guess between two. The answer tells the user what was read and what was used.
 - HEIC photos in browsers that can't open them: a clear message instead of a failure.
+- **Confirm the photo first.** With a photo, the page reads it (CLIP + vision, code checked against the manuals) and asks
+  "Is this what your display shows?" with the code and brand editable. The confirmed read is sent instead of the photo, so
+  there is no second vision call. New: `POST /rag/photo_check`, n8n branch *Only reading the photo?*.
+- **Answer cache.** After stage 4 the key is appliance + brand + codes (or keywords) + follow-up + the exact passages; a hit
+  skips the LLM (n8n *Answer cached?*), and stage 6 still grounds the reused text. Hits on the same question, the same clicked
+  suggestion or the same confirmed photo; different wording usually selects different sentences and is answered fresh.
+  SQLite table `answer_cache`, 14 days, at most 2,000 answers. The live page shows "no language-model call".
+- Guide (PDF, 44 pages): photo safeguards, the confirm step and the answer cache, the new workflow diagram, photo results.
 - `scripts/eval_photos.py`: real photos through the real workflow, scored on code, brand and manual
   (`data/eval/photos/labels.json`; your own photos stay out of git). `docs/EVAL_PHOTOS.md`.
 - `./homefix.sh workflows`: loads the workflow files into the running n8n correctly (an import without the

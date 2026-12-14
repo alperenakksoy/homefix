@@ -12,13 +12,14 @@ interface Props {
   disabled: boolean;
   running: boolean;
   placeholder?: string;
+  busyLabel?: string;           // button text while busy (default "Looking for a fix…")
   category: string | null;
   onCategory: (id: string) => void;
 }
 
 const NOTE_ICON: Record<CoverageNote["level"], string> = { ok: "check", info: "database", warn: "warning", missing: "warning" };
 
-export default function ProblemForm({ text, onText, image, onImage, onSubmit, disabled, running, placeholder, category, onCategory }: Props) {
+export default function ProblemForm({ text, onText, image, onImage, onSubmit, disabled, running, placeholder, busyLabel, category, onCategory }: Props) {
   // Turn the chosen File into a temporary URL so we can preview it in <img>.
   const [preview, setPreview] = useState<string | null>(null);
   useEffect(() => {
@@ -41,7 +42,7 @@ export default function ProblemForm({ text, onText, image, onImage, onSubmit, di
     return () => { clearTimeout(t); ctl.abort(); };
   }, [text, category]);
 
-  const canSubmit = !disabled && text.trim() !== "";
+  const canSubmit = !disabled && (text.trim() !== "" || image !== null);
   const typing = text.trim().length > 0;
   const pick = (s: Suggestion) => {
     const brand = s.brands.length === 1 ? `${s.brands[0]} ` : "";
@@ -99,7 +100,7 @@ export default function ProblemForm({ text, onText, image, onImage, onSubmit, di
       )}
 
       <button className="btn" onClick={onSubmit} disabled={!canSubmit}>
-        {running ? "Looking for a fix…" : "Find a fix"}
+        {running ? (busyLabel ?? "Looking for a fix…") : image ? "Read photo" : "Find a fix"}
       </button>
       <div className="meta hint center">Press ⌘ Return to send</div>
     </section>

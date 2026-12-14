@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS furniture (          -- IKEA products a user enrolled
   title TEXT, image TEXT, room TEXT, nickname TEXT, created_at REAL NOT NULL,
   UNIQUE(user_id, article)
 );
+CREATE TABLE IF NOT EXISTS answer_cache (       -- raw LLM answers, see rag/cache.py
+  key TEXT PRIMARY KEY, llm_text TEXT NOT NULL, created_at REAL NOT NULL, hits INTEGER DEFAULT 0
+);
 """
 
 
@@ -51,6 +54,27 @@ class Store:
             db.commit()
         finally:
             db.close()
+
+    # ---------------- answer cache ----------------
+    def cache_get(self, key: str, ttl_s: float) -> Optional[str]:
+        with self._db() as db:
+            row = db.execute("SELECT llm_text FROM answer_cache WHERE key=? AND created_at>?",
+                             (key, time.time() - ttl_s)).fetchone()
+            if row:
+                db.execute("UPDATE answer_cache SET hits=hits+1 WHERE key=?", (key,))
+            return row["llm_text"] if row else None
+
+    def cache_put(self, key: str, llm_text: str, max_rows: int) -> None:
+        with self._db() as db:
+            db.execute("INSERT OR REPLACE INTO answer_cache (key, llm_text, created_at, hits) VALUES (?,?,?,0)",
+                       (key, llm_text, time.time()))
+            db.execute("DELETE FROM answer_cache WHERE key NOT IN "
+                       "(SELECT key FROM answer_cache ORDER BY created_at DESC LIMIT ?)", (max_rows,))
+
+    def cache_stats(self) -> dict:
+        with self._db() as db:
+            r = db.execute("SELECT COUNT(*) n, COALESCE(SUM(hits),0) h FROM answer_cache").fetchone()
+            return {"answers": r["n"], "hits": r["h"]}
 
     # ---------------- history ----------------
     def add_history(self, user_id: str, question: str, response: dict, category: Optional[str],

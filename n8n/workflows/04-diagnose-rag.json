@@ -20,7 +20,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Collect the user's text and (optional) photo from the multipart form.\nconst item = $input.first();\nconst body = item.json.body || {};\nconst text = String(body.text || '');\nconst category = String(body.appliance_type || '').trim();   // chosen on the page (step 1)\nconst memory = String(body.memory || '').slice(0, 400);        // what we remember about the user's appliance\nconst follow_up = String(body.follow_up || '').slice(0, 700);  // summary of an earlier case\nconst client_id = String(body.client_id || '').slice(0, 40);    // anonymous live-view id (architecture page)\nconst bin = item.binary || {};\nconst key = Object.keys(bin).find(k => String(bin[k].mimeType || '').startsWith('image/'));\nlet image_b64 = '', mime = '';\nif (key) {\n  const buf = await this.helpers.getBinaryDataBuffer(0, key);\n  image_b64 = buf.toString('base64');\n  mime = bin[key].mimeType;\n}\nreturn [{ json: { text, category, memory, follow_up, image_b64, mime, client_id } }];\n"
+        "jsCode": "// Collect the user's text and (optional) photo from the multipart form.\nconst item = $input.first();\nconst body = item.json.body || {};\nconst text = String(body.text || '');\nconst category = String(body.appliance_type || '').trim();   // chosen on the page (step 1)\nconst memory = String(body.memory || '').slice(0, 400);        // what we remember about the user's appliance\nconst follow_up = String(body.follow_up || '').slice(0, 700);  // summary of an earlier case\nconst client_id = String(body.client_id || '').slice(0, 40);    // anonymous live-view id (architecture page)\nconst read_only = ['1', 'true'].includes(String(body.read_only || ''));   // only read the photo, let the user confirm\nlet confirmed_photo = null;                                               // the read the user confirmed (or corrected)\ntry { confirmed_photo = body.confirmed_photo ? JSON.parse(body.confirmed_photo) : null; } catch (e) { /* ignore */ }\nconst bin = item.binary || {};\nconst key = Object.keys(bin).find(k => String(bin[k].mimeType || '').startsWith('image/'));\nlet image_b64 = '', mime = '';\nif (key && !confirmed_photo) {   // confirmed: the photo was read already, no second vision call\n\n  const buf = await this.helpers.getBinaryDataBuffer(0, key);\n  image_b64 = buf.toString('base64');\n  mime = bin[key].mimeType;\n}\nreturn [{ json: { text, category, memory, follow_up, image_b64, mime, client_id, read_only, confirmed_photo } }];\n"
       },
       "name": "Prepare input",
       "type": "n8n-nodes-base.code",
@@ -126,7 +126,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// One JSON body for stage 1: the user's text + what the photo steps found.\nconst prep = $('Prepare input').first().json;\nlet photo = null, visual_pages = [];\nlet photo_quality = null;\ntry {\n  const clip = $('Image retrieval (CLIP)').first().json;\n  visual_pages = clip.results || [];\n  photo_quality = clip.quality || null;            // blur / dark / small check (no model)\n  if (clip.error) photo = { error: 'image search: ' + String(clip.error.message || clip.error).slice(0, 150) };\n} catch (e) { /* no photo */ }\n// The first read, or the retry after waiting out the per-minute limit\nconst reads = [];\nfor (const name of ['Read photo (vision LLM)', 'Read photo (retry)']) {\n  try { reads.push({ name, r: $(name).first().json }); } catch (e) { /* that node did not run */ }\n}\nconst ok = reads.find(x => x.r && x.r.choices);\nif (ok) {\n  const c = String((ok.r.choices[0] && ok.r.choices[0].message && ok.r.choices[0].message.content) || '').replace(/<think>[\\s\\S]*?<\\/think>/g, '');\n  try { photo = JSON.parse(c.match(/\\{[\\s\\S]*\\}/)[0]); } catch (e) { photo = { description: c.slice(0, 200) }; }\n  if (ok.name !== 'Read photo (vision LLM)') photo.retried = true;\n} else if (reads.length && reads[reads.length - 1].r && reads[reads.length - 1].r.error) {\n  const r = reads[reads.length - 1].r;   // the last attempt's error\n  photo = { error: String(r.error.message || JSON.stringify(r.error)).slice(0, 200) };\n}\nvisual_pages = visual_pages.map(v => ({ manual_id: v.manual_id, brand: v.brand, model: v.model, page_no: v.page_no,\n                                        similarity: v.similarity, page_image_url: v.page_image_url }));\nreturn [{ json: { text: prep.text, category: prep.category || null, memory: prep.memory || null,\n                  follow_up: prep.follow_up || null, photo, visual_pages, photo_quality,\n                  client_id: prep.client_id || null } }];\n"
+        "jsCode": "// One JSON body for stage 1: the user's text + what the photo steps found.\nconst prep = $('Prepare input').first().json;\nlet photo = null, visual_pages = [];\nlet photo_quality = null;\ntry {\n  const clip = $('Image retrieval (CLIP)').first().json;\n  visual_pages = clip.results || [];\n  photo_quality = clip.quality || null;            // blur / dark / small check (no model)\n  if (clip.error) photo = { error: 'image search: ' + String(clip.error.message || clip.error).slice(0, 150) };\n} catch (e) { /* no photo */ }\n// The first read, or the retry after waiting out the per-minute limit\nconst reads = [];\nfor (const name of ['Read photo (vision LLM)', 'Read photo (retry)']) {\n  try { reads.push({ name, r: $(name).first().json }); } catch (e) { /* that node did not run */ }\n}\nconst ok = reads.find(x => x.r && x.r.choices);\nif (ok) {\n  const c = String((ok.r.choices[0] && ok.r.choices[0].message && ok.r.choices[0].message.content) || '').replace(/<think>[\\s\\S]*?<\\/think>/g, '');\n  try { photo = JSON.parse(c.match(/\\{[\\s\\S]*\\}/)[0]); } catch (e) { photo = { description: c.slice(0, 200) }; }\n  if (ok.name !== 'Read photo (vision LLM)') photo.retried = true;\n} else if (reads.length && reads[reads.length - 1].r && reads[reads.length - 1].r.error) {\n  const r = reads[reads.length - 1].r;   // the last attempt's error\n  photo = { error: String(r.error.message || JSON.stringify(r.error)).slice(0, 200) };\n}\nif (prep.confirmed_photo) {          // the user checked what was read: that is the photo's input now\n  const cp = prep.confirmed_photo;\n  photo = { error_code: cp.error_code || null, brand: cp.brand || null, model: cp.model || null,\n            description: cp.description || null, confirmed: true };\n}\nvisual_pages = visual_pages.map(v => ({ manual_id: v.manual_id, brand: v.brand, model: v.model, page_no: v.page_no,\n                                        similarity: v.similarity, page_image_url: v.page_image_url }));\nreturn [{ json: { text: prep.text, category: prep.category || null, memory: prep.memory || null,\n                  follow_up: prep.follow_up || null, photo, visual_pages, photo_quality,\n                  client_id: prep.client_id || null } }];\n"
       },
       "name": "Collect input",
       "type": "n8n-nodes-base.code",
@@ -152,7 +152,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1320,
+        1540,
         0
       ],
       "id": "n07"
@@ -187,7 +187,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1540,
+        1760,
         0
       ],
       "id": "n08"
@@ -200,7 +200,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1760,
+        1980,
         -260
       ],
       "id": "n09"
@@ -220,7 +220,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1760,
+        1980,
         0
       ],
       "id": "n10"
@@ -240,7 +240,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1980,
+        2200,
         0
       ],
       "id": "n11"
@@ -260,7 +260,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2200,
+        2420,
         0
       ],
       "id": "n12"
@@ -295,7 +295,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2420,
+        2640,
         0
       ],
       "id": "n13"
@@ -317,7 +317,7 @@
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.7,
       "position": [
-        2660,
+        3100,
         -100
       ],
       "id": "n14",
@@ -335,7 +335,7 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
       "typeVersion": 1,
       "position": [
-        2660,
+        3100,
         140
       ],
       "id": "n15",
@@ -352,7 +352,7 @@
         "url": "http://host.docker.internal:8000/rag/answer",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ state: $('4. Compress context').first().json, llm_text: $json.text || null, llm_error: $json.error ? String($json.error.message || $json.error) : null, llm_skipped: !$('4. Compress context').first().json.context.enough_evidence }) }}",
+        "jsonBody": "={{ (() => {\n  const st = $('4. Compress context').first().json;\n  const c = (st.context && st.context.cache) || {};\n  const cached = !!c.hit;                          // reused answer: no LLM call was made\n  return JSON.stringify({ state: st, cached,\n    llm_text: cached ? c.llm_text : ($json.text || null),\n    llm_error: !cached && $json.error ? String($json.error.message || $json.error) : null,\n    llm_skipped: !st.context.enough_evidence });\n})() }}",
         "options": {
           "timeout": 30000
         }
@@ -361,7 +361,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2900,
+        3340,
         0
       ],
       "id": "n16"
@@ -375,7 +375,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        3120,
+        3560,
         0
       ],
       "id": "n17"
@@ -439,7 +439,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1700,
+        1920,
         180
       ],
       "id": "n21"
@@ -455,14 +455,14 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        2140,
+        2360,
         180
       ],
       "id": "n22"
     },
     {
       "parameters": {
-        "content": "### 4 · Compress\nKeep only the **code window** or the **best sentences** of each relevant chunk, drop near-duplicates, pack into a **600-token budget**, label [S1]…[S6]. No relevant evidence → **no LLM call**.",
+        "content": "### 4 · Compress\nKeep only the **code window** or the **best sentences** of each relevant chunk, drop near-duplicates, pack into a **600-token budget**, label [S1]…[S6]. No relevant evidence → **no LLM call**.\nThen the **answer cache**: same appliance + codes + passages as before → reuse that answer, 0 tokens.",
         "height": 190,
         "width": 380,
         "color": 4
@@ -471,7 +471,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        2460,
+        2680,
         300
       ],
       "id": "n23"
@@ -487,7 +487,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        2600,
+        2820,
         -400
       ],
       "id": "n24"
@@ -503,7 +503,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        2860,
+        3300,
         180
       ],
       "id": "n25"
@@ -565,7 +565,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1540,
+        1760,
         -420
       ],
       "id": "n05c",
@@ -585,11 +585,130 @@
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
-        1320,
+        1540,
         -420
       ],
       "id": "n05d",
       "webhookId": "6f1c2a9e-4b7d-4c1e-9a55-0d3b8e2f7a10"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ro1",
+              "leftValue": "={{ $('Prepare input').first().json.read_only }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "Only reading the photo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        0
+      ],
+      "id": "n06a"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/rag/photo_check",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text, category: $json.category, photo: $json.photo, photo_quality: $json.photo_quality }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "name": "Check photo read",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        440
+      ],
+      "id": "n06b"
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {}
+      },
+      "name": "Respond: photo read",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        440
+      ],
+      "id": "n06c"
+    },
+    {
+      "parameters": {
+        "content": "### Confirm the photo\nFirst request (`read_only`): CLIP + vision read, code checked against the manuals → **user confirms or corrects** → second request carries `confirmed_photo`: no second vision call.",
+        "height": 150,
+        "width": 420
+      },
+      "name": "Note 26",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1960,
+        400
+      ],
+      "id": "n06d"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ca1",
+              "leftValue": "={{ !!($json.context.cache && $json.context.cache.hit) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "Answer cached?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2860,
+        -100
+      ],
+      "id": "n07a"
     }
   ],
   "connections": {
@@ -641,7 +760,7 @@
       "main": [
         [
           {
-            "node": "1. Understand query",
+            "node": "Only reading the photo?",
             "type": "main",
             "index": 0
           }
@@ -765,7 +884,7 @@
       "main": [
         [
           {
-            "node": "5. Generate answer (LLM)",
+            "node": "Answer cached?",
             "type": "main",
             "index": 0
           }
@@ -824,6 +943,53 @@
         [
           {
             "node": "Collect input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only reading the photo?": {
+      "main": [
+        [
+          {
+            "node": "Check photo read",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "1. Understand query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check photo read": {
+      "main": [
+        [
+          {
+            "node": "Respond: photo read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer cached?": {
+      "main": [
+        [
+          {
+            "node": "6. Ground answer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5. Generate answer (LLM)",
             "type": "main",
             "index": 0
           }

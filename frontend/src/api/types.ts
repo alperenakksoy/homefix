@@ -38,6 +38,7 @@ export interface DiagnoseRequest {
   memory?: string;           // short note about the user's remembered appliance
   follow_up?: string;        // summary of an earlier case this question follows up on
   image?: File | null;       // phone photo of the error / appliance
+  confirmed_photo?: PhotoFacts | null;  // what the photo shows, checked by the user: sent instead of the image
   manual_ids: string[];      // which manuals the user selected
 }
 
@@ -101,6 +102,25 @@ export interface DiagnoseResponse {
   /** Device, brand or error code not covered by the indexed manuals (shown above the answer). */
   coverage?: CoverageNote[];
   tokens?: { context: number; prompt: number; naive_top5_chunks: number; retrieved?: number; saved_pct: number };
+  /** true = the same problem with the same evidence was answered before: reused, no LLM call */
+  cached?: boolean;
+}
+
+/** What the vision model read on a photo (after the code was checked against the manuals). */
+export interface PhotoFacts {
+  error_code: string | null;
+  brand: string | null;
+  model: string | null;
+  description?: string | null;
+}
+
+/** Answer of the "read the photo first" request (workflow 04 with read_only=1). */
+export interface PhotoRead {
+  read: PhotoFacts & { raw_code: string | null; appliance_type: string | null };
+  readable: boolean;                 // false = the vision call failed (e.g. per-minute limit)
+  quality: { issues: string[]; advice: string[] } | null;
+  notes: CoverageNote[];
+  known_codes: string[];             // codes in this appliance's manuals (for the code field's suggestions)
 }
 
 /** One saved diagnosis (History). */

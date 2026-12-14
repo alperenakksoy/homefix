@@ -160,7 +160,7 @@ def _extractive(sources: List[dict]) -> dict:
 
 
 def build_response(state: dict, llm_text: Optional[str], llm_error: Optional[str] = None,
-                   llm_skipped: bool = False) -> dict:
+                   llm_skipped: bool = False, cached: bool = False) -> dict:
     """llm_skipped: stage 4 found no usable evidence, so the workflow did not call the LLM."""
     q = Query.from_dict(state["query"])
     ctx = state.get("context") or {"sources": [], "tokens": {}}
@@ -180,6 +180,10 @@ def build_response(state: dict, llm_text: Optional[str], llm_error: Optional[str
         parsed = _extractive(sources)
         trace.append({"title": "5. Generate: LLM unavailable -> extractive answer",
                       "detail": (llm_error or "no parsable answer")[:200] + " · steps are the selected manual sentences"})
+    elif cached:
+        trace.append({"title": "5. Generate: cached answer (0 tokens)",
+                      "detail": f"same appliance, codes and evidence as an earlier question: its {len(parsed['steps'])} "
+                                f"steps reused without an LLM call, then grounded again below"})
     elif llm_text is not None:
         trace.append({"title": "5. Generate (LLM, one call)",
                       "detail": f"{len(parsed['steps'])} steps from {ctx.get('tokens', {}).get('prompt', '?')} prompt tokens"})
@@ -203,7 +207,7 @@ def build_response(state: dict, llm_text: Optional[str], llm_error: Optional[str
     else:
         diagnosis = parsed["diagnosis"] or "Here is what the manual suggests."
         conf, note = confidence(q, list(cited.values()), mean_sup)
-        if q.origin.get("error_code") == "photo" and q.error_codes and q.error_codes[0] not in diagnosis:
+        if (q.origin.get("error_code") or "").startswith("photo") and q.error_codes and q.error_codes[0] not in diagnosis:
             diagnosis = f"I read {q.error_codes[0]} on your display. " + diagnosis
     trace.append({"title": "6. Grounding check (code)",
                   "detail": f"{len(steps)} steps kept, {dropped} dropped (no valid source) · "

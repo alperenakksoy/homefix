@@ -171,13 +171,15 @@ def analyze(text: str, category: Optional[str] = None, photo: Optional[dict] = N
     photo_read = None
     if photo.get("error_code"):
         raw = photo["error_code"]
-        if known_codes is not None:
+        if photo.get("confirmed"):     # the user checked (or typed) it: use it as is
+            c = (find_error_codes(raw.upper()) or [re.sub(r"[^A-Z0-9]", "", raw.upper())])[0] or None
+        elif known_codes is not None:
             pool = known_codes.get(appliance, []) if appliance else [c for v in known_codes.values() for c in v]
             c = correct_code(raw, pool)
         else:
             c = (find_error_codes(raw.upper()) or [re.sub(r"[\s:\-]", "", raw.upper())])[0]
         if c and c not in codes:
-            origin["error_code"] = "text + photo" if codes else "photo"
+            origin["error_code"] = ("text + photo" if codes else "photo") + (", confirmed" if photo.get("confirmed") else "")
             codes.append(c)
             if c != re.sub(r"[^A-Z0-9]", "", raw.upper()) and c not in find_error_codes(raw.upper()):
                 photo_read = raw

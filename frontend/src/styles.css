@@ -796,3 +796,20 @@ a.wordmark{color:var(--ink);text-decoration:none}
 @media (max-width:760px) and (prefers-color-scheme: dark){ .topbar{background:rgba(22,22,23,.97)} }
 /* touch screens: no keyboard shortcut to advertise */
 @media (hover:none){ .hint.center{display:none} }
+
+/* ---------- confirm what the photo shows ---------- */
+.photo-confirm h2{display:flex;align-items:center;gap:8px}
+.pc-body{display:grid;grid-template-columns:140px 1fr;gap:16px;align-items:start}
+.pc-body img{width:100%;border-radius:var(--radius-s);object-fit:cover;aspect-ratio:1}
+.pc-fields{display:grid;gap:6px}
+.pc-fields label{margin:6px 0 0;font-size:13px;color:var(--muted)}
+.pc-fields .input{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em}
+.pc-fields p{margin:6px 0 0}
+.warn-text{color:var(--orange,#c25e00)}
+.photo-confirm .row-btns{margin-top:4px}
+@media (max-width:640px){
+  .pc-body{grid-template-columns:96px 1fr;gap:12px}
+  .pc-fields .input{font-size:16px}
+}
+.photo-confirm .row-btns .btn{flex:1 1 auto;width:auto}
+.photo-confirm .row-btns .btn.ghost{flex:0 0 auto;padding-left:22px;padding-right:22px}

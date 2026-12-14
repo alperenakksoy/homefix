@@ -31,6 +31,7 @@ from qdrant_client import QdrantClient
 
 from homefix.config import get_settings
 from homefix.events import bus, photo_key
+from homefix.rag import cache as answer_cache
 from homefix.rag.answer import build_response
 from homefix.rag.context import build_context
 from homefix.rag.query import Query, analyze
@@ -221,6 +222,34 @@ def rag_analyze(inp: AnalyzeIn) -> dict:
     return out
 
 
+class PhotoCheckIn(BaseModel):
+    text: str = ""
+    category: Optional[str] = None
+    photo: Optional[dict] = None
+    photo_quality: Optional[dict] = None
+
+
+@app.post("/rag/photo_check")
+def rag_photo_check(inp: PhotoCheckIn) -> dict:
+    """What the photo says, for the user to CONFIRM before anything is searched (workflow 04, read_only).
+
+    The vision model can misread a display; a wrong code sends retrieval to the wrong page and the
+    answer looks confident anyway. Showing "I read E30 on a Midea washer: right?" costs nothing
+    (the read is reused on confirm, no second vision call) and puts the user in charge of the input."""
+    q = analyze(inp.text, _clean(inp.category), inp.photo, None, None, known_brands(), suggestion_bank()["codes"])
+    photo = inp.photo or {}
+    from_photo = (q.origin.get("error_code") or "").startswith(("photo", "text + photo"))
+    read = {"error_code": q.error_codes[-1] if q.error_codes and from_photo else None,
+            "raw_code": photo.get("error_code") if q.photo_read else None,
+            "brand": photo.get("brand") if (photo.get("brand") or "").lower() not in ("", "null", "none", "unknown") else None,
+            "model": photo.get("model") if (photo.get("model") or "").lower() not in ("", "null", "none", "unknown") else None,
+            "appliance_type": q.appliance_type, "description": photo.get("description")}
+    known = suggestion_bank()["codes"].get(q.appliance_type or "", [])
+    return {"read": read, "readable": not photo.get("error"), "quality": inp.photo_quality,
+            "notes": photo_notes({"input": inp.model_dump(), "query": q.to_dict()}),
+            "known_codes": known[:60]}
+
+
 @app.post("/rag/retrieve")
 def rag_retrieve(state: dict = Body(...)) -> dict:
     t0 = time.perf_counter()
@@ -265,6 +294,12 @@ def rag_context(state: dict = Body(...)) -> dict:
     detail = (f"{len(ctx['sources'])} passages · {tk['context']} context tokens (budget {s.context_tokens}) vs "
               f"{tk['naive_top5_chunks']} for top-5 whole chunks: {tk['saved_pct']}% fewer · "
               f"{'enough evidence' if ctx['enough_evidence'] else 'NOT enough evidence: no LLM call'} · {_ms(t0)}")
+    if ctx["enough_evidence"]:   # same problem + same evidence asked before? reuse that answer (0 tokens)
+        key = answer_cache.cache_key(state["query"], ctx)
+        hit = store.cache_get(key, answer_cache.TTL_S)
+        ctx["cache"] = {"key": key, "hit": hit is not None, "llm_text": hit}
+        if hit is not None:
+            detail += " · cache hit: this exact evidence was answered before, no LLM call"
     out = {**state, "context": ctx,
            "trace": state.get("trace", []) + [{"title": "4. Context compression (token budget)", "detail": detail}]}
     bus.publish(state.get("run_id", "?"), "compress", _slim(out, candidates=False), _elapsed(t0), client=_client(state))
@@ -276,6 +311,7 @@ class AnswerIn(BaseModel):
     llm_text: Optional[str] = None
     llm_error: Optional[str] = None
     llm_skipped: bool = False
+    cached: bool = False       # llm_text came from the answer cache (stage 4), not a new LLM call
 
 
 def photo_notes(state: dict) -> list:
@@ -314,7 +350,14 @@ def photo_notes(state: dict) -> list:
 @app.post("/rag/answer")
 def rag_answer(inp: AnswerIn) -> dict:
     t0 = time.perf_counter()
-    res = build_response(inp.state, inp.llm_text, inp.llm_error, inp.llm_skipped)
+    res = build_response(inp.state, inp.llm_text, inp.llm_error, inp.llm_skipped, cached=inp.cached)
+    res["cached"] = inp.cached
+    key = ((inp.state.get("context") or {}).get("cache") or {}).get("key")
+    if key and not inp.cached and inp.llm_text and not inp.llm_error and res["answer_mode"] == "llm" and res["steps"]:
+        try:
+            store.cache_put(key, inp.llm_text, answer_cache.MAX_ROWS)   # only grounded answers with steps
+        except Exception as e:
+            print("answer cache write failed:", e)
     q = inp.state.get("query") or {}
     try:   # tell the user when the device/brand/code isn't covered by the manuals here
         res["coverage"] = [n for n in coverage_notes(q.get("question", ""), q.get("appliance_type"))
@@ -323,7 +366,8 @@ def rag_answer(inp: AnswerIn) -> dict:
         res["coverage"] = []
     res["coverage"] = photo_notes(inp.state) + res["coverage"]
     bus.publish(inp.state.get("run_id", "?"), "answer",
-                {"response": res, "llm_text": inp.llm_text, "llm_error": inp.llm_error, "llm_skipped": inp.llm_skipped},
+                {"response": res, "llm_text": inp.llm_text, "llm_error": inp.llm_error, "llm_skipped": inp.llm_skipped,
+                 "cached": inp.cached},
                 _elapsed(t0), client=_client(inp.state))
     return res
 

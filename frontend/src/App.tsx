@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { diagnose, listAppliances, listCategories, listManuals, memoryNote, saveHistory } from "./api/client";
-import type { Appliance, Category, DiagnoseResponse, HistoryEntry, Manual } from "./api/types";
+import { diagnose, listAppliances, listCategories, listManuals, memoryNote, readPhoto, saveHistory } from "./api/client";
+import type { Appliance, Category, DiagnoseResponse, HistoryEntry, Manual, PhotoFacts, PhotoRead } from "./api/types";
 import CategoryPicker from "./components/CategoryPicker";
 import ManualList from "./components/ManualList";
 import ProblemForm from "./components/ProblemForm";
@@ -13,6 +13,7 @@ import MemoryView from "./components/MemoryView";
 import Icon from "./components/Icon";
 import AssemblyView from "./components/AssemblyView";
 import KeyMenu from "./components/KeyMenu";
+import PhotoConfirm from "./components/PhotoConfirm";
 
 type View = "diagnose" | "assembly" | "history" | "memory";
 
@@ -49,6 +50,17 @@ export default function App() {
   const [doneSteps, setDoneSteps] = useState(-1);      // index of last finished pipeline step
   const [result, setResult] = useState<DiagnoseResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A photo is read first and shown for confirmation; only then is anything searched.
+  const [photoRead, setPhotoRead] = useState<PhotoRead | null>(null);
+  const [reading, setReading] = useState(false);
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  useEffect(() => {
+    setPhotoRead(null);
+    if (!image) { setPhotoUrl(null); return; }
+    const url = URL.createObjectURL(image);
+    setPhotoUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [image, category]);
 
   // Load categories + manuals. Called on first load and after an upload.
   async function refresh(selectCategory?: string) {
@@ -69,16 +81,31 @@ export default function App() {
   const categoryManuals = manuals.filter((m) => m.appliance_type === category);
   const note = useMemory ? memoryNote(appliances, category) : "";
 
-  async function run() {
-    setRunning(true); setResult(null); setError(null); setDoneSteps(-1);
+  async function checkPhoto() {
+    if (!image) return;
+    setReading(true); setResult(null); setError(null); setPhotoRead(null);
     try {
-      const res = await diagnose({ text, image, category, manual_ids: categoryManuals.map((m) => m.id),
+      setPhotoRead(await readPhoto(image, category, text));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setReading(false);
+    }
+  }
+
+  /** confirmed: the photo's facts as the user checked them · usePhoto=false: ignore the photo */
+  async function run(confirmed: PhotoFacts | null = null, usePhoto = true) {
+    if (image && usePhoto && !confirmed) { await checkPhoto(); return; }   // read + confirm first
+    setRunning(true); setResult(null); setError(null); setDoneSteps(-1); setPhotoRead(null);
+    try {
+      const res = await diagnose({ text, image: usePhoto ? image : null, confirmed_photo: usePhoto ? confirmed : null,
+                                   category, manual_ids: categoryManuals.map((m) => m.id),
                                    memory: note || undefined, follow_up: followUp ? caseSummary(followUp) : undefined }, setDoneSteps);
       setDoneSteps(res.trace.length);
       setResult(res);
       // Save to history (and let the backend learn the appliance). Failures here must not hide the answer.
       if (res.diagnosis && res.confidence > 0) {
-        saveHistory({ question: text, response: res, category, had_photo: !!image, follow_up_of: followUp?.id ?? null })
+        saveHistory({ question: text, response: res, category, had_photo: !!image && usePhoto, follow_up_of: followUp?.id ?? null })
           .then(refreshMemory).catch(() => {});
       }
       setFollowUp(null);
@@ -151,13 +178,18 @@ export default function App() {
               </label>
             )}
             <ProblemForm text={text} onText={setText} image={image} onImage={setImage}
-                         onSubmit={run} disabled={running} running={running}
+                         onSubmit={() => run()} disabled={running || reading} running={running || reading}
+                         busyLabel={reading ? "Reading the photo…" : undefined}
                          placeholder={followUp ? "What happened after trying those steps? e.g. still not draining" : undefined}
                          category={category} onCategory={setCategory} />
           </div>
           <div>
             {error && <div className="card error" role="alert">Something went wrong: {error}</div>}
-            {(running || !result) && <PipelineSteps running={running} doneUpTo={doneSteps} />}
+            {photoRead && !running && !result && (
+              <PhotoConfirm key={photoUrl ?? ""} photo={photoUrl} read={photoRead} busy={reading}
+                            onConfirm={(f) => run(f)} onWithoutPhoto={() => run(null, false)} onRetry={checkPhoto} />
+            )}
+            {!photoRead && (running || !result) && <PipelineSteps running={running} doneUpTo={doneSteps} />}
             {result && !running && (
               <>
                 <DiagnosisCard result={result} />
