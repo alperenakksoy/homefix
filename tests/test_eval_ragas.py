@@ -10,7 +10,7 @@ spec = importlib.util.spec_from_file_location("eval_ragas", Path(__file__).resol
 er = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(er)
 
-RES = {"diagnosis": "The intake is covered. (No Beko manual is available; these steps come from a similar model's manual.)",
+RES = {"diagnosis": "I read E21 on your display. The intake is covered. (No Beko manual is available; these steps come from a similar model's manual.)",
        "steps": [{"text": "Rearrange the dishware.", "citations": ["manual:b:p44"]},
                  {"text": "Power cycle the dishwasher.", "citations": ["manual:b:p41"]}],
        "manual_evidence": [

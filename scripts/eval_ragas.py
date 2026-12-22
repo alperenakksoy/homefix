@@ -98,6 +98,7 @@ def to_sample(res: dict) -> dict:
     # Added by code after the LLM (rag/answer.py), so not a claim of the LLM:
     diagnosis = re.sub(r"\s*\(No .{1,40} manual is available; these steps come from a similar model's manual\.\)$", "",
                        res.get("diagnosis") or "")
+    diagnosis = re.sub(r"^I read \S+ on your display\. ", "", diagnosis)
     steps = res.get("steps") or []
     contexts, ids, image_only = [], [], []
     for e in res.get("manual_evidence") or []:
