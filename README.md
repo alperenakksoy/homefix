@@ -83,6 +83,7 @@ python scripts/seed_sample.py                 # community posts/videos (data/com
 python scripts/index_page_images.py           # CLIP vectors of every manual page
 python scripts/eval_rag.py                    # retrieval evaluation -> docs/EVAL_RESULTS.md
 python scripts/eval_photos.py                 # photos through the real workflow -> docs/EVAL_PHOTOS.md
+.venv-eval/bin/python scripts/eval_ragas.py   # answers, judged with RAGAS -> docs/EVAL_RAGAS.md (setup: top of the file)
 # after changing chunking/embedders: python scripts/reindex.py --recreate   (~15 min, from the local PDFs)
 
 # 4. API (keep running)
@@ -119,9 +120,9 @@ src/homefix/
   memory.py       SQLite history + remembered appliances
   ingestion/      pdf_renderer.py  chunker.py (sentence/token chunks, error codes)  embedders.py (bge-small, BM25)  pipeline.py
   vectorstore/    collections.py (schema)  store.py (writes)
-scripts/          ingest_catalog.py  reindex.py  eval_rag.py  eval_photos.py  index_page_images.py  seed_sample.py  check_workflows.py  init_qdrant.py
+scripts/          ingest_catalog.py  reindex.py  eval_rag.py  eval_photos.py  eval_ragas.py  index_page_images.py  seed_sample.py  check_workflows.py  init_qdrant.py
 n8n/workflows/    01-hello (workshop)  02-diagnose-agent (older agent version)  03-list-manuals (superseded)  04-diagnose-rag (current)  05-assembly-identify  06-plain-llm (comparison without RAG)
-data/eval/        queries.json (retrieval eval set)
+data/eval/        queries.json (retrieval eval set)  references.json (reference answers for RAGAS)
 frontend/src/     App.tsx  api/ (types = contract, client, mock)  components/
 data/             manuals_catalog.json  community/ (your collected posts)  sample/
                   manuals/ pages/ homefix.db  ← local only, gitignored (copyright + size)

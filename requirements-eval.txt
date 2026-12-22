@@ -1,0 +1,5 @@
+# scripts/eval_ragas.py only. Install in its own environment (.venv-eval), not in the app's .venv:
+# RAGAS brings LangChain and ~80 other packages the app does not need.
+ragas==0.4.4
+httpx>=0.28
+fastembed==0.7.4

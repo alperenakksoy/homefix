@@ -1,4 +1,5 @@
 .venv/
+.venv-eval/
 __pycache__/
 *.egg-info/
 .env
@@ -25,3 +26,6 @@ docs/guide/package*.json
 data/eval/photos/*
 !data/eval/photos/labels.json
 !data/eval/photos/synthetic_*
+
+# RAGAS: saved answers and verdicts quote the manuals (copyright)
+data/eval/ragas/

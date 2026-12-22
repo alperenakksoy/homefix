@@ -1,0 +1,404 @@
+{
+ "about": "Reference answers for scripts/eval_ragas.py (context precision and context recall). DRAFTS written from the manuals; 'page' is the page of the PDF file, like in the app. To review one: compare it with the quoted pages, correct 'reference' if needed, then set \"approved\" to true. Keep them short: every sentence is checked against the retrieved passages. 'judge_question' is what the judge reads when the question alone is only a code or a photo.",
+ "photo_cases": [
+  {
+   "id": "p1",
+   "text": "",
+   "category": "dishwasher",
+   "photo": "synthetic_bosch_E21.jpg",
+   "note": "known weakness: a step from another problem and an irrelevant page among the sources. Reported separately, not in the averages."
+  }
+ ],
+ "references": {
+  "c1": {
+   "reference": "E:21-30 means that the intake opening of the Zeolith container is covered by items of dishware. Rearrange the dishware so that the intake opening is no longer obstructed.",
+   "sources": [
+    {
+     "manual": "bosch-shx9pcl5n",
+     "page": 28,
+     "quote": "Intake opening of Zeolith container is covered by items of dishware."
+    },
+    {
+     "manual": "bosch-sge78b55uc",
+     "page": 40,
+     "quote": "Rearrange the dishware in the appliance so the"
+    }
+   ],
+   "approved": false
+  },
+  "c2": {
+   "reference": "E:32-00 points to the water supply. Check that the inlet hose is not kinked. Check that the water faucet is turned on and not clogged. If that does not help, the filter in the water connection of the supply hose may be blocked: switch the dishwasher off, unplug it, turn off the water faucet, and clean the filter.",
+   "sources": [
+    {
+     "manual": "bosch-shx9pcl5n",
+     "page": 28,
+     "quote": "Inlet hose is kinked."
+    },
+    {
+     "manual": "bosch-shx9pcl5n",
+     "page": 28,
+     "quote": "Filters in the water connection of the supply or AquaStop hose are blocked."
+    },
+    {
+     "manual": "bosch-sge78b55uc",
+     "page": 40,
+     "quote": "Turn on the faucet."
+    }
+   ],
+   "approved": false
+  },
+  "c3": {
+   "reference": "E:61 means that the water is not draining. The drain hose may be blocked or kinked: reposition it without kinks and remove residues. Check that the connection to the siphon or garbage disposal is open. The drain pump may be blocked or its cover loose: clean the pump and secure the cover so that it clicks into place.",
+   "sources": [
+    {
+     "manual": "bosch-shx78b75uc",
+     "page": 44,
+     "quote": "Reposition the drain hose without kinks."
+    },
+    {
+     "manual": "bosch-sge78b55uc",
+     "page": 41,
+     "quote": "Wastewater pump is blocked."
+    },
+    {
+     "manual": "bosch-shx9pcl5n",
+     "page": 29,
+     "quote": "Check that the garbage disposal plug is removed"
+    }
+   ],
+   "approved": false
+  },
+  "c4": {
+   "reference": "E:92-40 means that the filters are soiled or blocked. Clean the filters.",
+   "sources": [
+    {
+     "manual": "bosch-shx9pcl5n",
+     "page": 30,
+     "quote": "Filters are soiled or blocked."
+    },
+    {
+     "manual": "bosch-sge78b55uc",
+     "page": 41,
+     "quote": "Clean the filters."
+    }
+   ],
+   "approved": false
+  },
+  "c5": {
+   "reference": "E30 means that the door is not closed properly. Check that no clothes are stuck in the door. Close the door and restart the washer.",
+   "sources": [
+    {
+     "manual": "midea-mlh25n7bww",
+     "page": 25,
+     "quote": "Restart after the door is"
+    },
+    {
+     "manual": "midea-mlh25n7bww",
+     "page": 25,
+     "quote": "Check clothes is stuck."
+    }
+   ],
+   "approved": false
+  },
+  "c6": {
+   "reference": "E10 means there is a problem with the water supply while washing. Check whether the water pressure is too low. Straighten the water hoses. Check whether the inlet valve filter is blocked.",
+   "sources": [
+    {
+     "manual": "midea-mlh25n7bww",
+     "page": 25,
+     "quote": "Water injecting problem"
+    }
+   ],
+   "approved": false
+  },
+  "c7": {
+   "judge_question": "My dishwasher shows E:21-30. What does it mean and what should I do?",
+   "reference": "E:21-30 means that the intake opening of the Zeolith container is covered by items of dishware. Rearrange the dishware so that the intake opening is no longer obstructed.",
+   "sources": [
+    {
+     "manual": "bosch-shx9pcl5n",
+     "page": 28,
+     "quote": "Intake opening of Zeolith container is covered by items of dishware."
+    },
+    {
+     "manual": "bosch-sge78b55uc",
+     "page": 40,
+     "quote": "Rearrange the dishware in the appliance so the"
+    }
+   ],
+   "approved": false
+  },
+  "c8": {
+   "judge_question": "My washer shows E10. What does it mean and what should I do?",
+   "reference": "E10 means there is a problem with the water supply while washing. Check whether the water pressure is too low. Straighten the water hoses. Check whether the inlet valve filter is blocked.",
+   "sources": [
+    {
+     "manual": "midea-mlh25n7bww",
+     "page": 25,
+     "quote": "Water injecting problem"
+    }
+   ],
+   "approved": false
+  },
+  "n1": {
+   "reference": "The drain pump filter may be clogged: clean it. The drain hose may be kinked: straighten it. The household drain may be clogged: check the plumbing, and call a plumber if needed.",
+   "sources": [
+    {
+     "manual": "midea-mlh25n7bww",
+     "page": 20,
+     "quote": "Pump clogged"
+    },
+    {
+     "manual": "midea-mlh25n7bww",
+     "page": 20,
+     "quote": "Drain hose is kinked or"
+    },
+    {
+     "manual": "midea-mltw37a1bww",
+     "page": 36,
+     "quote": "Make sure that the drain hose is not kinked."
+    }
+   ],
+   "approved": false
+  },
+  "n2": {
+   "reference": "Set the temperature lower. Keep the refrigerator away from direct sunlight and heat sources. Leave a gap of at least 5 cm (2 inches) between the refrigerator and nearby walls or cabinets. Do not overload it, and do not let food block the vents.",
+   "sources": [
+    {
+     "manual": "samsung-rf32cg5b30sr",
+     "page": 83,
+     "quote": "Set the temperature lower."
+    },
+    {
+     "manual": "samsung-rf25c5151sr",
+     "page": 67,
+     "quote": "Do not overload the"
+    },
+    {
+     "manual": "samsung-rf32cg5b30sr",
+     "page": 83,
+     "quote": "Not enough clearance"
+    }
+   ],
+   "approved": false
+  },
+  "n3": {
+   "reference": "A newly installed ice maker needs at least 24 hours before it makes ice. Make sure that the ice maker is turned on. Set the freezer temperature below 0 °F (-18 °C). Make sure that a water filter or a water filter bypass is installed, because no water is supplied without it.",
+   "sources": [
+    {
+     "manual": "samsung-rf25c5151sr",
+     "page": 69,
+     "quote": "You must wait for 24 hours"
+    },
+    {
+     "manual": "samsung-rf32cg5b30sr",
+     "page": 85,
+     "quote": "Turn on the ice maker."
+    },
+    {
+     "manual": "samsung-rf32cg5b30sr",
+     "page": 88,
+     "quote": "No water will be supplied without the installation of Water"
+    }
+   ],
+   "approved": false
+  },
+  "n4": {
+   "reference": "These sounds are normal. Plastic parts contract and expand when the temperature in the refrigerator changes, and this creates cracking and knocking noises. They occur during the defrosting cycle or when electronic parts are working.",
+   "sources": [
+    {
+     "manual": "samsung-rf25c5151sr",
+     "page": 72,
+     "quote": "expand, creating knocking noises. These noises occur during the defrosting cycle or"
+    },
+    {
+     "manual": "samsung-rf32cg5b30sr",
+     "page": 91,
+     "quote": "expand, creating knocking noises."
+    }
+   ],
+   "approved": false
+  },
+  "n5": {
+   "reference": "Check that the power cord is plugged into a working outlet. Press the power button on the remote control to wake the TV from standby. If an external device is connected, check its cable connection and that the correct input source is selected.",
+   "sources": [
+    {
+     "manual": "hisense-40h3f9",
+     "page": 25,
+     "quote": "Check if the power cord is plugged into a powered AC outlet."
+    },
+    {
+     "manual": "hisense-75u7g",
+     "page": 38,
+     "quote": "Make sure you have made the correct selection of input source."
+    }
+   ],
+   "approved": false
+  },
+  "n6": {
+   "reference": "Check that the TV has power and is working. Change the batteries in the remote control. Check that the batteries are installed correctly.",
+   "sources": [
+    {
+     "manual": "hisense-40h3f9",
+     "page": 25,
+     "quote": "Change the batteries in the remote control."
+    },
+    {
+     "manual": "hisense-75u7g",
+     "page": 39,
+     "quote": "Check if the batteries are correctly installed."
+    }
+   ],
+   "approved": false
+  },
+  "n7": {
+   "reference": "Clean the lint filter before every load. Check that the exhaust duct is not blocked, dirty or too long. Do not overload the dryer, and separate heavy items from lightweight items. Use the control settings that fit the load, and deselect the Energy Saver option.",
+   "sources": [
+    {
+     "manual": "dryer-troubleshooting-excerpt",
+     "page": 2,
+     "quote": "Lint filter needs to be cleaned."
+    },
+    {
+     "manual": "lg-dryer-troubleshooting",
+     "page": 2,
+     "quote": "Separate heavy items from lightweight items."
+    },
+    {
+     "manual": "lg-dryer-troubleshooting",
+     "page": 3,
+     "quote": "Dryer is overloaded."
+    }
+   ],
+   "approved": false
+  },
+  "n8": {
+   "reference": "Clothes wrinkle when they are dried too long or left in the dryer after the cycle ends. Use a shorter drying time and take the clothes out while they are still slightly damp. Take them out as soon as the cycle ends, or use the Wrinkle Care option.",
+   "sources": [
+    {
+     "manual": "lg-dryer-troubleshooting",
+     "page": 4,
+     "quote": "Use the WRINKLE CARE option."
+    },
+    {
+     "manual": "dryer-troubleshooting-excerpt",
+     "page": 2,
+     "quote": "Overdrying a load of laundry can lead to wrinkled clothes."
+    }
+   ],
+   "approved": false
+  },
+  "n9": {
+   "reference": "Static builds up when a load is dried too long. Use a shorter drying time or a Sensor Dry cycle. Use a fabric softener, following the manufacturer's instructions.",
+   "sources": [
+    {
+     "manual": "lg-dryer-troubleshooting",
+     "page": 4,
+     "quote": "Use a fabric softener to reduce static electricity."
+    },
+    {
+     "manual": "dryer-troubleshooting-excerpt",
+     "page": 1,
+     "quote": "Overdrying a load of laundry can cause a buildup of static"
+    }
+   ],
+   "approved": false
+  },
+  "n10": {
+   "reference": "Adjust the water softening system correctly; in most cases the setting has to be increased. If necessary, change the detergent. Make sure that the special salt dispenser is screwed tight.",
+   "sources": [
+    {
+     "manual": "bosch-shx9pcl5n",
+     "page": 32,
+     "quote": "White coating is deposited inside the appliance."
+    },
+    {
+     "manual": "bosch-shx9pcl5n",
+     "page": 32,
+     "quote": "In most cases you will need to increase the setting."
+    }
+   ],
+   "approved": false
+  },
+  "n11": {
+   "reference": "Turn the coarse filter counterclockwise and remove the filter system. Pull down the micro filter to remove it, and lift out the coarse filter. Clean the filter elements under running water. Reassemble the filter system, put it back and turn the coarse filter clockwise until the arrow markings match up.",
+   "sources": [
+    {
+     "manual": "bosch-shx9pcl5n",
+     "page": 25,
+     "quote": "Check the filters for residue after each wash."
+    },
+    {
+     "manual": "bosch-shx9pcl5n",
+     "page": 26,
+     "quote": "Clean the filter elements under running water."
+    },
+    {
+     "manual": "bosch-shx9pcl5n",
+     "page": 26,
+     "quote": "Make sure that the arrow markings match up."
+    }
+   ],
+   "approved": false
+  },
+  "n12": {
+   "reference": "Check that the washer is level and that all leveling legs touch the floor firmly; adjust the legs if needed. The load may be unbalanced: redistribute the clothes in the drum.",
+   "sources": [
+    {
+     "manual": "midea-mlh25n7bww",
+     "page": 22,
+     "quote": "Unbalanced load"
+    },
+    {
+     "manual": "midea-mltw37a1bww",
+     "page": 35,
+     "quote": "Make sure that your washer is set on a level surface."
+    },
+    {
+     "manual": "midea-mltw37a1bww",
+     "page": 35,
+     "quote": "Make sure that the laundry load is balanced."
+    }
+   ],
+   "approved": false
+  },
+  "n13": {
+   "reference": "The filters may be blocked: clean the filters and the drain pump. Check that the drain hose is not kinked or blocked. If the dishwasher is connected to a garbage disposal, check that the disposal is empty and that its plug has been removed.",
+   "sources": [
+    {
+     "manual": "bosch-sge78b55uc",
+     "page": 48,
+     "quote": "Filter system or area under the filters is blocked."
+    },
+    {
+     "manual": "electrolux-edsh4944as",
+     "page": 25,
+     "quote": "Check to see if drain hose is free of kinks and bends."
+    },
+    {
+     "manual": "bosch-shx9pcl5n",
+     "page": 29,
+     "quote": "Check that the garbage disposal plug is removed"
+    }
+   ],
+   "approved": false
+  },
+  "p1": {
+   "judge_question": "My Bosch dishwasher shows the error code E21. What should I do?",
+   "reference": "E:21-30 means that the intake opening of the Zeolith container is covered by items of dishware. Rearrange the dishware so that the intake opening is no longer obstructed.",
+   "sources": [
+    {
+     "manual": "bosch-shx9pcl5n",
+     "page": 28,
+     "quote": "Intake opening of Zeolith container is covered by items of dishware."
+    },
+    {
+     "manual": "bosch-sge78b55uc",
+     "page": 40,
+     "quote": "Rearrange the dishware in the appliance so the"
+    }
+   ],
+   "approved": false
+  }
+ }
+}

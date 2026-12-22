@@ -22,6 +22,10 @@ phone-like photos (angle, glare, blur, noise, dark, sideways). Found and fixed:
   skips the LLM (n8n *Answer cached?*), and stage 6 still grounds the reused text. Hits on the same question, the same clicked
   suggestion or the same confirmed photo; different wording usually selects different sentences and is answered fresh.
   SQLite table `answer_cache`, 14 days, at most 2,000 answers. The live page shows "no language-model call".
+- **RAGAS evaluation of the answers** (`scripts/eval_ragas.py`): context precision, context recall, faithfulness and answer
+  relevancy for every question, asked through the real workflow and judged by a larger model than the one that answers. Also
+  counts steps taken from the entry of another problem, which none of the four metrics shows. Waits for Groq's per-minute
+  limits, stops at the daily one and continues later without repeating calls. Reference answers: `data/eval/references.json`.
 - **Photos from the phone's library**: every photo field offers "Take photo" and "Choose photo" (before, phones could only open the camera).
 - **Visible damage on photos.** The same vision call now lists physical damage (type, part, how sure). Rules in `damage.py`, not
   the model, decide what is dangerous: burnt or damaged electrics and cracked glass get fixed safety advice, no steps and no
