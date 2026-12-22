@@ -20,6 +20,7 @@ from urllib.parse import quote
 from homefix import damage as dmg
 from homefix.ingestion.chunker import split_sentences
 from homefix.rag.query import STOPWORDS, Query
+from homefix.vision import PAGE_SIM_FOR_VISION
 
 # The exact text of the system message in the n8n "Generate answer (LLM)" node.
 # scripts/check_workflows.py fails if the two drift apart.
@@ -125,6 +126,10 @@ def evidence(sources: List[dict], visual_pages: List[dict]) -> tuple:
                              "text": s["passage"], "page_image_url": _page_url(s["manual_id"], s["page_no"]),
                              "matched_by": s.get("matched_by") or "text"}
     for v in visual_pages or []:
+        # CLIP always returns its nearest pages, also when none is near: for a photo of a display those are
+        # unrelated (0.55-0.63: a cover, another brand). A source must really show what the photo shows.
+        if (v.get("similarity") or 0) < PAGE_SIM_FOR_VISION:
+            continue
         cid = f"manual:{v['manual_id']}:p{v['page_no']}"
         if cid in manual:
             if manual[cid]["matched_by"] == "text":

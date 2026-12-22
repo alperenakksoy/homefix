@@ -1,6 +1,6 @@
 """Unit tests for the pure-Python RAG stages (no Qdrant, no models)."""
-from homefix.rag.answer import parse_llm, support
-from homefix.rag.context import code_window
+from homefix.rag.answer import evidence, parse_llm, support
+from homefix.rag.context import build_context, code_window
 from homefix.rag.query import analyze
 from homefix.rag.search import dedupe, fuse
 
@@ -59,3 +59,51 @@ def test_parse_llm_tolerates_markdown_and_extracts_sources():
 def test_support_measures_overlap_with_cited_text():
     assert support("Clean the pump filter", ["E18: clean the drain pump filter."]) == 1.0
     assert support("Replace the motherboard", ["Clean the pump filter."]) == 0.0
+
+
+def _chunk(page, text, codes=(), relevance=0.9):
+    return {"source": "manual", "cite": f"manual:b:p{page}", "manual_id": "b", "page_no": page, "brand": "Bosch", "model": "B1",
+            "section_path": ["Troubleshooting"], "kind": "paragraph", "text": text, "error_codes": list(codes),
+            "exact_code": "E21" in codes, "relevance": relevance, "score": relevance}
+
+
+E21_ENTRY = _chunk(47, "E:21-30 lights up alternately. Intake opening is covered. Rearrange the dishware.", ["E21"], 0.3)
+# The real layout: the code range is in the middle of the chunk, the steps follow several sentences later.
+OTHER_CODE = _chunk(42, "A different error code appears in the display window. E:01-00 to E:90-10 There is a technical issue. "
+                        "Press the button. Wait at least 2 minutes. Pull out the power cord plug and contact customer service. "
+                        "Dishwasher error code display: switch the appliance on.", ["E01", "E90"])
+WARRANTY = _chunk(67, "The warranty excludes defects of the dishwasher that are not the direct fault of Bosch.")
+FOOTER = _chunk(51, "Troubleshooting en-us 51")
+WATER = _chunk(30, "Water remains at the bottom of the appliance. Clean the filters.")
+
+
+def _pages(q, *chunks):
+    return [s["page_no"] for s in build_context(q, list(chunks), [], 600, "lexical")["sources"]]
+
+
+def test_only_the_entry_of_the_users_code_when_that_is_all_we_know():
+    photo = {"error_code": "E21", "brand": "Bosch", "description": "A Bosch dishwasher display showing error code E21.",
+             "confirmed": True}
+    for q in (analyze("", "dishwasher", photo=photo),
+              analyze("What does this error code mean and how do I fix it?", "dishwasher", photo=photo),
+              analyze("My Bosch dishwasher shows E21", "dishwasher")):
+        assert _pages(q, OTHER_CODE, E21_ENTRY, WARRANTY, FOOTER, WATER) == [47]
+
+
+def test_other_passages_stay_when_the_user_describes_more_than_the_code():
+    q = analyze("Bosch dishwasher shows E21 and there is water at the bottom", "dishwasher")
+    assert set(_pages(q, OTHER_CODE, E21_ENTRY, WARRANTY, FOOTER, WATER)) == {47, 30}
+    q = analyze("Bosch dishwasher error E21, is this covered by the warranty?", "dishwasher")
+    assert set(_pages(q, OTHER_CODE, E21_ENTRY, WARRANTY, FOOTER)) == {47, 67}
+
+
+def test_a_code_without_its_own_entry_still_gets_the_general_advice():
+    assert 42 in _pages(analyze("Bosch dishwasher shows E45", "dishwasher"), OTHER_CODE)
+
+
+def test_pages_that_only_vaguely_look_like_the_photo_are_not_sources():
+    page = {"manual_id": "b", "brand": "Bosch", "model": "B1"}
+    source = {**E21_ENTRY, "passage": "E:21-30 Rearrange the dishware."}
+    manual, _ = evidence([source], [{**page, "page_no": 1, "similarity": 0.589}, {**page, "page_no": 47, "similarity": 0.57},
+                                    {**page, "page_no": 28, "similarity": 0.88}])
+    assert [(e["page"], e["matched_by"]) for e in manual] == [(47, "text"), (28, "image")]

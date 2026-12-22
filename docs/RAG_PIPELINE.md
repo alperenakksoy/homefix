@@ -82,7 +82,9 @@ The v1 collections (`manuals`, `forum_posts`) are kept as the baseline for the e
    - the **best sentences**, scored by the same cross-encoder, plus the sentence after the best one, which is
      usually the fix.
 
-   Then drop near-duplicates, drop entries about *other* error codes, pack into a 600-token budget, and
+   When the manual's entry for the user's code was found, any other passage must earn its place: chunks about
+   *other* codes are dropped, and passages without a code stay only if they match something else the user
+   described ("E61 **and water at the bottom**"). Then drop near-duplicates, pack into a 600-token budget, and
    label the passages `[S1]`… (4 tokens instead of `manual:bosch-shx9pcl5n:p28`, 12 tokens, every time a
    source is cited).
 

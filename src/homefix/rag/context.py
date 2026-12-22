@@ -9,7 +9,7 @@ small models then mix them up. So, per relevant chunk (relevance >= MIN_RELEVANC
   b) otherwise -> split into sentences, score each sentence with the same
      cross-encoder, keep the best ones (+ the sentence after the best one, which
      is usually the fix), in their original order. If (a) found the user's code,
-     passages about OTHER codes are dropped: they are noise, not evidence.
+     these passages must earn their place: see _belongs().
 
 Then: drop near-duplicate passages (word-overlap Jaccard >= 0.75), and pack
 greedily by rerank score into a TOKEN BUDGET (default 600; community posts may
@@ -23,7 +23,7 @@ from typing import Dict, List, Optional
 
 from homefix import damage as dmg
 from homefix.ingestion.chunker import ERROR_CODE_RE, find_error_codes, split_sentences
-from homefix.rag.query import Query
+from homefix.rag.query import STOPWORDS, Query
 from homefix.rag.rerank import MIN_RELEVANCE, relevance_scores, rerank_query_text, doc_text
 from homefix.tokens import count_tokens
 
@@ -133,6 +133,32 @@ def _select_sentences(q_text: str, cands: List[dict], method: str) -> Dict[int, 
     return out
 
 
+# Words about the code itself ("what does it mean, how do I fix it", "keeps flashing"): they name no symptom.
+CODE_TALK = {"mean", "fix", "solve", "repair", "say", "giv", "appear", "read", "see", "flash", "blink", "light", "lit",
+             "alternately", "alternate"}
+
+
+def _stems(text: str) -> set:
+    return {re.sub(r"(ing|es|ed|e|s)$", "", w) for w in re.findall(r"[a-z]{3,}", text.lower()) if w not in STOPWORDS}
+
+
+def _symptoms(q: Query) -> set:
+    """What the user described besides the code: "E61 and water at the bottom" -> water, bottom. A bare code -> nothing."""
+    return _stems(q.search_text) - _stems(" ".join(q.error_codes)) - {w for t in CODE_TALK for w in _stems(t)}
+
+
+def _belongs(q: Query, chunk: dict, passage: str) -> bool:
+    """We already have the manual's entry for the user's code. Is this other passage still evidence?
+      its chunk names other codes only   no: another problem. Look at the CHUNK, because sentence selection can cut the
+                                         code off ("A different error code appears ... E:01-00 to E:90-10 ... pull the plug")
+      no code at all                     only when it is about something else the user described; else it is a page that
+                                         just sounds like "error" or "Bosch" (seen for E21: the warranty)."""
+    codes = set(chunk.get("error_codes") or []) | set(find_error_codes(chunk.get("text") or ""))
+    if codes:
+        return bool(codes & set(q.error_codes))
+    return bool(_symptoms(q) & _stems(passage))
+
+
 def _forum_ok(q: Query, c: dict) -> bool:
     """Community posts are anecdotes: stricter bar than manuals. Same appliance, no
     conflicting error code, and clearly relevant."""
@@ -173,9 +199,7 @@ def build_context(q: Query, manual: List[dict], forum: List[dict], budget: int =
         text = picked.get(i)
         if not text:
             continue
-        # We found the user's code: an entry about OTHER codes is not evidence, just noise
-        # (troubleshooting tables share phrasing like "lights up alternately").
-        if code_found and find_error_codes(text) and not set(find_error_codes(text)) & set(q.error_codes):
+        if code_found and not _belongs(q, c, text):
             continue
         passages.append({**c, "passage": text, "how": "best sentences"})
     passages.sort(key=lambda p: -p.get("score", 0))

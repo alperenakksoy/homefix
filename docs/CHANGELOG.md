@@ -26,6 +26,11 @@ phone-like photos (angle, glare, blur, noise, dark, sideways). Found and fixed:
   relevancy for every question, asked through the real workflow and judged by a larger model than the one that answers. Also
   counts steps taken from the entry of another problem, which none of the four metrics shows. Waits for Groq's per-minute
   limits, stops at the daily one and continues later without repeating calls. Reference answers: `data/eval/references.json`.
+- **Irrelevant sources for error codes** (seen for an E21 photo: a power-cycle step from another problem, and a warranty page).
+  Two causes. (1) The filter for other codes read only the selected sentences, not the chunk: the entry "A different error code
+  appears ... E:01-00 to E:90-10" lost its codes and passed, and so did any passage without a code (warranty, page footers,
+  a web address). Now the chunk is checked, and a passage without a code needs a symptom the user described. (2) The 4 pages
+  nearest to the photo (CLIP) were always listed as sources, also at 0.55-0.63, where they are unrelated. Now from 0.75.
 - **Photos from the phone's library**: every photo field offers "Take photo" and "Choose photo" (before, phones could only open the camera).
 - **Visible damage on photos.** The same vision call now lists physical damage (type, part, how sure). Rules in `damage.py`, not
   the model, decide what is dangerous: burnt or damaged electrics and cracked glass get fixed safety advice, no steps and no
