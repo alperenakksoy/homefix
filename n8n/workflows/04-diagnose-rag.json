@@ -126,7 +126,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// One JSON body for stage 1: the user's text + what the photo steps found.\nconst prep = $('Prepare input').first().json;\nlet photo = null, visual_pages = [];\nlet photo_quality = null;\ntry {\n  const clip = $('Image retrieval (CLIP)').first().json;\n  visual_pages = clip.results || [];\n  photo_quality = clip.quality || null;            // blur / dark / small check (no model)\n  if (clip.error) photo = { error: 'image search: ' + String(clip.error.message || clip.error).slice(0, 150) };\n} catch (e) { /* no photo */ }\n// The first read, or the retry after waiting out the per-minute limit\nconst reads = [];\nfor (const name of ['Read photo (vision LLM)', 'Read photo (retry)']) {\n  try { reads.push({ name, r: $(name).first().json }); } catch (e) { /* that node did not run */ }\n}\nconst ok = reads.find(x => x.r && x.r.choices);\nif (ok) {\n  const c = String((ok.r.choices[0] && ok.r.choices[0].message && ok.r.choices[0].message.content) || '').replace(/<think>[\\s\\S]*?<\\/think>/g, '');\n  try { photo = JSON.parse(c.match(/\\{[\\s\\S]*\\}/)[0]); } catch (e) { photo = { description: c.slice(0, 200) }; }\n  if (ok.name !== 'Read photo (vision LLM)') photo.retried = true;\n} else if (reads.length && reads[reads.length - 1].r && reads[reads.length - 1].r.error) {\n  const r = reads[reads.length - 1].r;   // the last attempt's error\n  photo = { error: String(r.error.message || JSON.stringify(r.error)).slice(0, 200) };\n}\nif (prep.confirmed_photo) {          // the user checked what was read: that is the photo's input now\n  const cp = prep.confirmed_photo;\n  photo = { error_code: cp.error_code || null, brand: cp.brand || null, model: cp.model || null,\n            description: cp.description || null, message: cp.message || null, message_en: cp.message_en || null,\n            manual_hint: cp.manual_hint || null, damage: Array.isArray(cp.damage) ? cp.damage : [], confirmed: true };\n}\nvisual_pages = visual_pages.map(v => ({ manual_id: v.manual_id, brand: v.brand, model: v.model, page_no: v.page_no,\n                                        similarity: v.similarity, page_image_url: v.page_image_url }));\nreturn [{ json: { text: prep.text, category: prep.category || null, memory: prep.memory || null,\n                  follow_up: prep.follow_up || null, photo, visual_pages, photo_quality,\n                  client_id: prep.client_id || null } }];\n"
+        "jsCode": "// One JSON body for stage 1: the user's text + what the photo steps found.\nconst prep = $('Prepare input').first().json;\nlet photo = null, visual_pages = [];\nlet photo_quality = null;\ntry {\n  const clip = $('Image retrieval (CLIP)').first().json;\n  visual_pages = clip.results || [];\n  photo_quality = clip.quality || null;            // blur / dark / small check (no model)\n  if (clip.error) photo = { error: 'image search: ' + String(clip.error.message || clip.error).slice(0, 150) };\n} catch (e) { /* no photo */ }\n// The first read, or the retry after waiting out the per-minute limit\nconst reads = [];\nfor (const name of ['Read photo (vision LLM)', 'Read photo (retry)']) {\n  try { reads.push({ name, r: $(name).first().json }); } catch (e) { /* that node did not run */ }\n}\nconst ok = reads.find(x => x.r && x.r.choices);\nif (ok) {\n  const c = String((ok.r.choices[0] && ok.r.choices[0].message && ok.r.choices[0].message.content) || '').replace(/<think>[\\s\\S]*?<\\/think>/g, '');\n  try { photo = JSON.parse(c.match(/\\{[\\s\\S]*\\}/)[0]); } catch (e) { photo = { description: c.slice(0, 200) }; }\n  if (ok.name !== 'Read photo (vision LLM)') photo.retried = true;\n} else if (reads.length && reads[reads.length - 1].r && reads[reads.length - 1].r.error) {\n  const r = reads[reads.length - 1].r;   // the last attempt's error\n  photo = { error: String(r.error.message || JSON.stringify(r.error)).slice(0, 200) };\n}\n// Our fine-tuned model reads code, brand and model. Groq still supplies message and damage,\n// and fills in whatever our model did not see (or everything, when llama-server is not running).\nlet mine = null;\ntry {\n  const c = String($('Read code (fine-tuned)').first().json.choices[0].message.content || '');\n  const j = JSON.parse(c.match(/\\{[\\s\\S]*\\}/)[0]);\n  const val = v => (v && !['null', 'none', 'unknown'].includes(String(v).toLowerCase())) ? String(v) : null;\n  mine = { error_code: val(j.error_code), brand: val(j.brand), model: val(j.model) };\n} catch (e) { /* not running, or no photo */ }\nif (mine) {\n  const groqRead = photo && !photo.error;\n  const groq = groqRead ? { error_code: photo.error_code || null, brand: photo.brand || null, model: photo.model || null } : null;\n  if (groqRead) {\n    for (const k of ['error_code', 'brand', 'model']) photo[k] = mine[k] || photo[k] || null;\n  } else if (mine.error_code || mine.brand || mine.model) {\n    photo = { ...mine, description: 'Damage on the photo was not checked (the large vision model was not available).' };\n  }\n  if (photo) photo.readers = { fine_tuned: mine, groq };     // both answers, to compare them\n}\nif (prep.confirmed_photo) {          // the user checked what was read: that is the photo's input now\n  const cp = prep.confirmed_photo;\n  photo = { error_code: cp.error_code || null, brand: cp.brand || null, model: cp.model || null,\n            description: cp.description || null, message: cp.message || null, message_en: cp.message_en || null,\n            manual_hint: cp.manual_hint || null, damage: Array.isArray(cp.damage) ? cp.damage : [], confirmed: true };\n}\nvisual_pages = visual_pages.map(v => ({ manual_id: v.manual_id, brand: v.brand, model: v.model, page_no: v.page_no,\n                                        similarity: v.similarity, page_image_url: v.page_image_url }));\nreturn [{ json: { text: prep.text, category: prep.category || null, memory: prep.memory || null,\n                  follow_up: prep.follow_up || null, photo, visual_pages, photo_quality,\n                  client_id: prep.client_id || null } }];\n"
       },
       "name": "Collect input",
       "type": "n8n-nodes-base.code",
@@ -709,6 +709,32 @@
         -100
       ],
       "id": "n07a"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8080/v1/chat/completions",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => {\n  // Same prompt and order (image, then text) as in training: do not reword it\n  const clip = $('Image retrieval (CLIP)').first().json, prep = $('Prepare input').first().json;\n  const url = clip.photo_b64 ? 'data:image/jpeg;base64,' + clip.photo_b64 : 'data:' + (prep.mime || 'image/jpeg') + ';base64,' + prep.image_b64;\n  const text = \"Read this photo of a home appliance. Reply with ONLY a JSON object: {\\\"error_code\\\": the error code on the display without separators (e.g. \\\"E18\\\"), or null, \\\"brand\\\": the brand name, or null, \\\"model\\\": the model number, or null}. A clock time, temperature or program name is not an error code. Never guess: use null if you cannot see it.\";\n  return JSON.stringify({ model: 'homefix-vlm', temperature: 0, max_tokens: 100,\n    messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url } }, { type: 'text', text }] }] });\n})() }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "name": "Read code (fine-tuned)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        -220
+      ],
+      "id": "n05ft",
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
@@ -920,7 +946,7 @@
         ],
         [
           {
-            "node": "Collect input",
+            "node": "Read code (fine-tuned)",
             "type": "main",
             "index": 0
           }
@@ -942,7 +968,7 @@
       "main": [
         [
           {
-            "node": "Collect input",
+            "node": "Read code (fine-tuned)",
             "type": "main",
             "index": 0
           }
@@ -990,6 +1016,17 @@
         [
           {
             "node": "5. Generate answer (LLM)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read code (fine-tuned)": {
+      "main": [
+        [
+          {
+            "node": "Collect input",
             "type": "main",
             "index": 0
           }
